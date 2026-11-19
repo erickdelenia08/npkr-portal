@@ -22,6 +22,8 @@ import {
   StatusBAST,
   MetodeBayar,
   StatusDokumen,
+  StatusPernikahan,
+  StatusPekerjaan,
 } from "@/generated/prisma";
 import {
   createPembayaranSchema,
@@ -96,50 +98,47 @@ async function requireCanEditTransaksi(transaksiId?: number) {
   return { session, adminId: userId, userId, user };
 }
 
-async function requireActiveAdmin() {
+async function requireCanManagePayment() {
   const session = await auth();
   if (!session?.user) {
     throw new Error("Silakan login kembali.");
   }
 
-  const role = session.user.role;
-  if (role !== "ADMIN") {
-    throw new Error("Hanya Admin yang berwenang melakukan tindakan ini.");
-  }
-
-  const adminId = Number(session.user.id);
-  if (!Number.isSafeInteger(adminId) || adminId <= 0) {
+  const userId = Number(session.user.id);
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
     throw new Error("Sesi pengguna tidak valid.");
   }
 
   const user = await prisma.user.findUnique({
-    where: { id: adminId },
+    where: { id: userId },
     select: { id: true, role: true, isActive: true },
   });
 
-  if (!user || !user.isActive || user.role !== "ADMIN") {
-    throw new Error("Pengguna tidak aktif atau tidak memiliki hak akses Admin.");
+  if (!user || !user.isActive) {
+    throw new Error("Pengguna tidak aktif atau tidak ditemukan.");
   }
 
-  return { session, adminId, user };
+  if (user.role !== "ADMIN" && user.role !== "MANAGER") {
+    throw new Error(
+      "Hanya Admin atau Manager Keuangan yang berwenang mencatat atau membatalkan pembayaran."
+    );
+  }
+
+  return { session, adminId: user.id, user };
+}
+
+async function requireActiveAdmin() {
+  return await requireCanManagePayment();
 }
 
 
 
 /**
  * Determines whether a given stage constitutes the official sale event for a payment method.
- * - KPR: AKAD_KREDIT (Credit agreement executed with bank financing)
- * - CASH_KERAS: AJB (Full cash settlement confirmed, formal deed executed)
- * - CASH_TEMPO: AJB (Full installment settlement confirmed, formal deed executed)
+ * In the unified 7-stage pipeline, all payment methods use AKAD.
  */
-function isOfficialSaleMilestone(metode: MetodeBayar, detail: TahapDetail): boolean {
-  if (metode === "KPR") {
-    return detail === "AKAD_KREDIT";
-  }
-  if (metode === "CASH_KERAS" || metode === "CASH_TEMPO") {
-    return detail === "AJB";
-  }
-  return false;
+function isOfficialSaleMilestone(_metode: MetodeBayar, detail: TahapDetail): boolean {
+  return detail === "AKAD";
 }
 
 // -----------------------------------------------------------------------------
@@ -148,13 +147,13 @@ function isOfficialSaleMilestone(metode: MetodeBayar, detail: TahapDetail): bool
 
 /**
  * Creates a new payment record (Pembayaran) for a transaction.
- * Role required: Active ADMIN
+ * Role required: Active ADMIN or MANAGER
  */
 export async function createPembayaran(
   data: CreatePembayaranInput
 ): Promise<ActionResponse> {
   try {
-    const { adminId } = await requireCanEditTransaksi(data.transaksiId);
+    const { adminId } = await requireCanManagePayment();
 
     const parsed = createPembayaranSchema.safeParse(data);
     if (!parsed.success) {
@@ -407,6 +406,10 @@ export async function voidPembayaran(
 
 /**
  * Explicitly verifies or updates a document status for a transaction.
+ * Supports 3-Tier Document Hierarchy:
+ * - PEMOHON: DokumenPemohon
+ * - BANK: DokumenPengajuanBank / DokumenTambahanPengajuanBank
+ * - TRANSAKSI: DokumenTransaksi
  * Role required: Active ADMIN or Marketing PIC
  */
 export async function verifyDokumenTransaksi(
@@ -423,11 +426,21 @@ export async function verifyDokumenTransaksi(
       };
     }
 
-    const { transaksiId, jenis, diterimaAt } = parsed.data;
-    const isLengkap = parsed.data.status === "LENGKAP" || parsed.data.verified === true;
-    const status: StatusDokumen = isLengkap ? "LENGKAP" : "BELUM_LENGKAP";
+    const {
+      transaksiId,
+      jenis,
+      tier = "TRANSAKSI",
+      pemohonId,
+      pengajuanId,
+      namaDokumenTambahan,
+      catatan,
+      diterimaAt,
+    } = parsed.data;
 
-    if (isLengkap && diterimaAt) {
+    const isSudah = parsed.data.status === "SUDAH" || parsed.data.verified === true;
+    const status: StatusDokumen = isSudah ? "SUDAH" : "BELUM";
+
+    if (isSudah && diterimaAt) {
       const today = todayWIB();
       if (diterimaAt > today) {
         return {
@@ -437,7 +450,7 @@ export async function verifyDokumenTransaksi(
       }
     }
 
-    const targetDiterimaAt = isLengkap
+    const targetDiterimaAt = isSudah
       ? (diterimaAt ? parseDateOnlyUTC(diterimaAt) : todayDateOnlyUTC())
       : null;
 
@@ -462,69 +475,224 @@ export async function verifyDokumenTransaksi(
         );
       }
 
-      const existingDoc = await tx.dokumenTransaksi.findUnique({
-        where: {
-          transaksi_id_jenis: {
-            transaksi_id: transaksiId,
-            jenis,
-          },
-        },
-      });
+      let updatedDocId = 0;
+      let existingStatus: StatusDokumen = "BELUM";
 
-      const updatedDoc = await tx.dokumenTransaksi.upsert({
-        where: {
-          transaksi_id_jenis: {
+      if (tier === "PEMOHON") {
+        let targetPemohonId = pemohonId;
+        if (targetPemohonId) {
+          const pemohon = await tx.pemohonTransaksi.findFirst({
+            where: { id: targetPemohonId, transaksi_id: transaksiId },
+            select: { id: true, nama: true },
+          });
+          if (!pemohon) {
+            throw new Error("Pemohon tidak ditemukan pada transaksi ini.");
+          }
+        } else {
+          const primaryPemohon = await tx.pemohonTransaksi.findFirst({
+            where: { transaksi_id: transaksiId, is_primary: true },
+            select: { id: true },
+          });
+          if (!primaryPemohon) {
+            throw new Error("Pemohon tidak ditemukan pada transaksi ini.");
+          }
+          targetPemohonId = primaryPemohon.id;
+        }
+
+        const existingDoc = await tx.dokumenPemohon.findUnique({
+          where: {
+            pemohon_transaksi_id_jenis: {
+              pemohon_transaksi_id: targetPemohonId,
+              jenis,
+            },
+          },
+        });
+        if (existingDoc) {
+          existingStatus = existingDoc.status;
+        }
+
+        const updatedDoc = await tx.dokumenPemohon.upsert({
+          where: {
+            pemohon_transaksi_id_jenis: {
+              pemohon_transaksi_id: targetPemohonId,
+              jenis,
+            },
+          },
+          create: {
+            pemohon_transaksi_id: targetPemohonId,
+            jenis,
+            status,
+            diterima_at: targetDiterimaAt,
+            catatan: catatan?.trim() || null,
+          },
+          update: {
+            status,
+            diterima_at: targetDiterimaAt,
+            catatan: catatan?.trim() || null,
+          },
+        });
+        updatedDocId = updatedDoc.id;
+      } else if (tier === "BANK") {
+        if (!pengajuanId) {
+          throw new Error("ID Pengajuan Bank wajib disertakan untuk dokumen tier Bank.");
+        }
+        const pengajuan = await tx.pengajuanKPR.findFirst({
+          where: { id: pengajuanId, transaksi_id: transaksiId },
+          select: { id: true, pemohon_transaksi_id: true },
+        });
+        if (!pengajuan) {
+          throw new Error("Pengajuan KPR tidak ditemukan pada transaksi ini.");
+        }
+        if (pemohonId && pengajuan.pemohon_transaksi_id !== pemohonId) {
+          throw new Error("Pemohon tidak sesuai dengan pengajuan bank yang dipilih.");
+        }
+
+        if (namaDokumenTambahan?.trim()) {
+          const cleanNama = namaDokumenTambahan.trim();
+          const existingDoc = await tx.dokumenTambahanPengajuanBank.findUnique({
+            where: {
+              pengajuan_kpr_id_nama_dokumen: {
+                pengajuan_kpr_id: pengajuanId,
+                nama_dokumen: cleanNama,
+              },
+            },
+          });
+          if (existingDoc) {
+            existingStatus = existingDoc.status;
+          }
+
+          const updatedDoc = await tx.dokumenTambahanPengajuanBank.upsert({
+            where: {
+              pengajuan_kpr_id_nama_dokumen: {
+                pengajuan_kpr_id: pengajuanId,
+                nama_dokumen: cleanNama,
+              },
+            },
+            create: {
+              pengajuan_kpr_id: pengajuanId,
+              nama_dokumen: cleanNama,
+              status,
+              diterima_at: targetDiterimaAt,
+              catatan: catatan?.trim() || null,
+            },
+            update: {
+              status,
+              diterima_at: targetDiterimaAt,
+              catatan: catatan?.trim() || null,
+            },
+          });
+          updatedDocId = updatedDoc.id;
+        } else {
+          const existingDoc = await tx.dokumenPengajuanBank.findUnique({
+            where: {
+              pengajuan_kpr_id_jenis: {
+                pengajuan_kpr_id: pengajuanId,
+                jenis,
+              },
+            },
+          });
+          if (existingDoc) {
+            existingStatus = existingDoc.status;
+          }
+
+          const updatedDoc = await tx.dokumenPengajuanBank.upsert({
+            where: {
+              pengajuan_kpr_id_jenis: {
+                pengajuan_kpr_id: pengajuanId,
+                jenis,
+              },
+            },
+            create: {
+              transaksi_id: transaksiId,
+              pengajuan_kpr_id: pengajuanId,
+              jenis,
+              status,
+              diterima_at: targetDiterimaAt,
+              catatan: catatan?.trim() || null,
+            },
+            update: {
+              status,
+              diterima_at: targetDiterimaAt,
+              catatan: catatan?.trim() || null,
+            },
+          });
+          updatedDocId = updatedDoc.id;
+        }
+      } else {
+        // tier === "TRANSAKSI"
+        const existingDoc = await tx.dokumenTransaksi.findUnique({
+          where: {
+            transaksi_id_jenis: {
+              transaksi_id: transaksiId,
+              jenis,
+            },
+          },
+        });
+        if (existingDoc) {
+          existingStatus = existingDoc.status;
+        }
+
+        const updatedDoc = await tx.dokumenTransaksi.upsert({
+          where: {
+            transaksi_id_jenis: {
+              transaksi_id: transaksiId,
+              jenis,
+            },
+          },
+          create: {
             transaksi_id: transaksiId,
             jenis,
+            status,
+            diterima_at: targetDiterimaAt,
+            catatan: catatan?.trim() || null,
           },
-        },
-        create: {
-          transaksi_id: transaksiId,
-          jenis,
-          status,
-          diterima_at: targetDiterimaAt,
-        },
-        update: {
-          status,
-          diterima_at: targetDiterimaAt,
-        },
-      });
+          update: {
+            status,
+            diterima_at: targetDiterimaAt,
+            catatan: catatan?.trim() || null,
+          },
+        });
+        updatedDocId = updatedDoc.id;
+      }
 
       const actor = await tx.user.findUnique({
         where: { id: adminId },
         select: { nama: true },
       });
 
-      // await logActivity(tx, {
-      //   entityType: "DOKUMEN",
-      //   entityId: updatedDoc.id,
-      //   action: status === "LENGKAP" ? "DOC_CHECKED" : "DOC_UNCHECKED",
-      //   leadId: trx.itj?.lead_id || null,
-      //   transaksiId: trx.id,
-      //   tahapDetail: trx.tahap_detail,
-      //   actorId: adminId,
-      //   summaryContext: {
-      //     actorName: actor?.nama,
-      //     docLabel: jenis.replace(/_/g, " "),
-      //     blok: trx.unit.blok,
-      //   },
-      //   before: {
-      //     status: existingDoc?.status || "BELUM_LENGKAP",
-      //     diterima_at: existingDoc?.diterima_at,
-      //   },
-      //   after: {
-      //     status,
-      //     diterima_at: targetDiterimaAt,
-      //   },
-      // });
+      const docDisplayLabel = (namaDokumenTambahan || jenis).replace(/_/g, " ");
 
-      return updatedDoc;
+      await logActivity(tx, {
+        entityType: "DOKUMEN",
+        entityId: updatedDocId,
+        action: status === "SUDAH" ? "DOC_CHECKED" : "DOC_UNCHECKED",
+        leadId: trx.itj?.lead_id || null,
+        transaksiId: trx.id,
+        tahapDetail: trx.tahap_detail,
+        actorId: adminId,
+        summaryContext: {
+          actorName: actor?.nama,
+          docLabel: docDisplayLabel,
+          blok: trx.unit.blok,
+        },
+        before: {
+          status: existingStatus,
+        },
+        after: {
+          status,
+          diterima_at: targetDiterimaAt,
+        },
+      });
+
+      return { docId: updatedDocId, docLabel: docDisplayLabel, status };
     });
 
     revalidatePath(`/admin/transaksi/${transaksiId}`);
+    revalidatePath(`/marketing/transaksi/${transaksiId}`);
+
     return {
       success: true,
-      message: `Status dokumen ${result.jenis.replace(/_/g, " ")} berhasil ditandai ${result.status === "LENGKAP" ? "Lengkap" : "Belum Lengkap"}.`,
+      message: `Status dokumen ${result.docLabel} berhasil ditandai ${result.status === "SUDAH" ? "Lengkap (SUDAH)" : "Belum Lengkap (BELUM)"}.`,
       data: result,
     };
   } catch (error: unknown) {
@@ -535,7 +703,7 @@ export async function verifyDokumenTransaksi(
 }
 
 /**
- * Updates marital and employment profile for customer attached to transaction.
+ * Updates marital and employment profile for primary applicant attached to transaction.
  * Creates audit log in Aktivitas.
  */
 export async function updateProfilPemberkasan(
@@ -550,13 +718,20 @@ export async function updateProfilPemberkasan(
       };
     }
 
-    const { transaksiId, statusPernikahan, statusPekerjaan } = parsed.data;
+    const { transaksiId, pemohonId, statusPernikahan, statusPekerjaan } = parsed.data;
     const { adminId } = await requireCanEditTransaksi(transaksiId);
 
     const result = await prisma.$transaction(async (tx) => {
       const trx = await tx.transaksi.findUnique({
         where: { id: transaksiId },
-        include: { customer: true, itj: true, unit: true },
+        include: {
+          customer: true,
+          itj: true,
+          unit: true,
+          pemohon_transaksi: {
+            where: { is_primary: true, status: "AKTIF" },
+          },
+        },
       });
 
       if (!trx) {
@@ -569,28 +744,64 @@ export async function updateProfilPemberkasan(
         );
       }
 
-      const updatedCustomer = await tx.customer.update({
-        where: { id: trx.customer_id },
+      let targetPemohon: {
+        id: number;
+        nama: string;
+        status_pernikahan: StatusPernikahan | null;
+        status_pekerjaan: StatusPekerjaan | null;
+      } | null = null;
+
+      if (pemohonId) {
+        const found = await tx.pemohonTransaksi.findFirst({
+          where: { id: pemohonId, transaksi_id: transaksiId },
+          select: {
+            id: true,
+            nama: true,
+            status: true,
+            status_pernikahan: true,
+            status_pekerjaan: true,
+          },
+        });
+        if (!found) {
+          throw new Error("Pemohon tidak ditemukan pada transaksi ini.");
+        }
+        if (found.status !== "AKTIF") {
+          throw new Error("Hanya pemohon berstatus AKTIF yang dapat diperbarui profilnya.");
+        }
+        targetPemohon = found;
+      } else {
+        const primary = trx.pemohon_transaksi[0] ?? null;
+        if (primary) {
+          targetPemohon = primary;
+        } else {
+          // Fallback: create primary applicant from customer data if not exists
+          const created = await tx.pemohonTransaksi.create({
+            data: {
+              transaksi_id: trx.id,
+              customer_id: trx.customer_id,
+              nama: trx.customer.nama_ktp,
+              nik: trx.customer.nik,
+              no_hp: trx.customer.no_hp,
+              alamat: trx.customer.alamat_ktp,
+              urutan: 1,
+              is_primary: true,
+              status: "AKTIF",
+              created_by_id: adminId,
+            },
+          });
+          targetPemohon = created;
+        }
+      }
+
+      const updatedPemohon = await tx.pemohonTransaksi.update({
+        where: { id: targetPemohon.id },
         data: {
           status_pernikahan: statusPernikahan || null,
           status_pekerjaan: statusPekerjaan || null,
         },
       });
 
-      const auditText = `[PROFIL PEMBERKASAN] Status Pernikahan: ${statusPernikahan}, Status Pekerjaan: ${statusPekerjaan || "-"}`;
-      const leadId = trx.itj?.lead_id;
-
-      if (leadId) {
-        await tx.aktivitas.create({
-          data: {
-            lead_id: leadId,
-            user_id: adminId,
-            jenis: "LAINNYA",
-            hasil: "TERTARIK",
-            catatan: auditText,
-          },
-        });
-      }
+      const auditText = `[PROFIL PEMBERKASAN PEMOHON] ${targetPemohon.nama}: Status Pernikahan: ${statusPernikahan}, Status Pekerjaan: ${statusPekerjaan || "-"}`;
 
       const actor = await tx.user.findUnique({
         where: { id: adminId },
@@ -598,20 +809,21 @@ export async function updateProfilPemberkasan(
       });
 
       await logActivity(tx, {
-        entityType: "TRANSAKSI",
-        entityId: trx.id,
-        action: "PROFILE_UPDATED",
+        entityType: "PEMOHON",
+        entityId: targetPemohon.id,
+        action: "PEMOHON_UPDATED",
         leadId: trx.itj?.lead_id || null,
         transaksiId: trx.id,
         tahapDetail: trx.tahap_detail,
         actorId: adminId,
         summaryContext: {
           actorName: actor?.nama,
+          pemohonName: targetPemohon.nama,
           blok: trx.unit?.blok,
         },
         before: {
-          status_pernikahan: trx.customer.status_pernikahan,
-          status_pekerjaan: trx.customer.status_pekerjaan,
+          status_pernikahan: targetPemohon.status_pernikahan,
+          status_pekerjaan: targetPemohon.status_pekerjaan,
         },
         after: {
           status_pernikahan: statusPernikahan || null,
@@ -619,13 +831,14 @@ export async function updateProfilPemberkasan(
         },
       });
 
-      return updatedCustomer;
+      return updatedPemohon;
     });
 
     revalidatePath(`/admin/transaksi/${transaksiId}`);
+    revalidatePath(`/marketing/transaksi/${transaksiId}`);
     return {
       success: true,
-      message: "Profil pemberkasan konsumen berhasil diperbarui.",
+      message: "Profil pemberkasan pemohon berhasil diperbarui.",
       data: result,
     };
   } catch (error: unknown) {
@@ -701,6 +914,7 @@ export async function updateTransactionStatus(
       userRole: user.role,
       catatanAdmin: validData.catatanAdmin,
       namaNotaris: validData.namaNotaris,
+      jenisAkad: validData.jenisAkad,
       tglAkad: validData.tglAkad || validData.tglAjb,
       tglBast: validData.tglBast,
       lunasAt: validData.lunasAt,

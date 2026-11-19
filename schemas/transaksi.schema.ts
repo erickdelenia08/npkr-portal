@@ -35,6 +35,7 @@ export type StatusPekerjaanType = z.infer<typeof StatusPekerjaanEnum>;
 
 export const updateProfilPemberkasanSchema = z.object({
   transaksiId: z.number().int().positive("ID Transaksi tidak valid"),
+  pemohonId: z.number().int().positive("ID Pemohon tidak valid").optional().nullable(),
   statusPernikahan: StatusPernikahanEnum.optional().nullable(),
   statusPekerjaan: StatusPekerjaanEnum.optional().nullable(),
 });
@@ -65,7 +66,7 @@ export const JenisDokumenEnum = z.enum([
   "DENAH_LOKASI_USAHA",
   "FOTO_LOKASI_KERJA",
   "DENAH_LOKASI_KERJA",
-  "BUKU_TABUNGAN_BTN",
+  "BUKU_TABUNGAN",
   "REKENING_KORAN_USAHA_6BLN",
   "SPT_TAHUNAN",
   "SURAT_PENAWARAN_RUMAH",
@@ -75,15 +76,25 @@ export const JenisDokumenEnum = z.enum([
 ]);
 
 export const StatusDokumenEnum = z.enum([
-  "BELUM_LENGKAP",
-  "LENGKAP",
+  "BELUM",
+  "SUDAH",
 ]);
+
+export const JenisAkadEnum = z.enum([
+  "AJB",
+  "PPJB",
+]);
+export type JenisAkadType = z.infer<typeof JenisAkadEnum>;
 
 export const verifyDokumenSchema = z.object({
   transaksiId: z.number().int().positive("ID Transaksi tidak valid"),
   jenis: JenisDokumenEnum,
   status: StatusDokumenEnum.optional(),
   verified: z.boolean().optional(),
+  tier: z.enum(["TRANSAKSI", "PEMOHON", "BANK"]).optional(),
+  pemohonId: z.number().int().positive().optional().nullable(),
+  pengajuanId: z.number().int().positive().optional().nullable(),
+  namaDokumenTambahan: z.string().trim().optional().nullable(),
   catatan: z.string().trim().optional().nullable(),
   diterimaAt: z
     .string()
@@ -96,20 +107,11 @@ export const verifyDokumenSchema = z.object({
 export type VerifyDokumenInput = z.infer<typeof verifyDokumenSchema>;
 
 export const TahapDetailEnum = z.enum([
-  "PENGUMPULAN_DOKUMEN",
+  "PEMBERKASAN",
   "PROSES_BANK",
-  // KPR
-  "AKAD_KREDIT",
-  // Cash Keras
-  "PEMBERKASAN_LEGALITAS",
-  "MENUNGGU_PELUNASAN",
-  // Cash Tempo
-  "PEMBERKASAN_PPJB",
-  "PEMBAYARAN_DP",
-  "CICILAN_BERJALAN",
+  "PEMBAYARAN_BERTAHAP",
   "PELUNASAN",
-  // Bersama
-  "AJB",
+  "AKAD",
   "BAST",
   "BATAL",
 ]);
@@ -118,7 +120,7 @@ export const TahapTransaksiEnum = z.enum([
   "PEMBERKASAN",
   "PROSES_BANK",
   "PEMBAYARAN",
-  "AKAD_AJB",
+  "AKAD",
   "SERAH_TERIMA",
   "BATAL",
 ]);
@@ -130,6 +132,7 @@ export const updateTransactionStatusSchema = z.object({
   fromDetail: TahapDetailEnum.optional(),
   version: z.number().int().nonnegative().optional(),
   status: z.string().trim().optional(),
+  jenisAkad: JenisAkadEnum.optional().nullable(),
   namaNotaris: z.string().trim().optional().nullable(),
   tglAkad: z.string().trim().optional().nullable(),
   tglAjb: z.string().trim().optional().nullable(),

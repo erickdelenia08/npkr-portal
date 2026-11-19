@@ -12,12 +12,11 @@ import {
   BarChart3,
   Briefcase,
   X,
-  Layers,
   LucideIcon,
-  Sparkles,
   Contact,
   Banknote,
   Activity,
+  CalendarDays,
 } from "lucide-react";
 import { useSidebar } from "./SidebarContext";
 import { cn } from "@/lib/utils";
@@ -58,12 +57,14 @@ export const ROLE_NAV_ITEMS: Record<string, NavItem[]> = {
   admin: [
     { title: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
     { title: "Transaksi", href: "/admin/transaksi", icon: ReceiptText },
+    { title: "Register SPR", href: "/manager/spr", icon: FileCheck2 },
     { title: "Manajemen Lead", href: "/admin/lead", icon: Users },
     { title: "Buku Induk Customer", href: "/admin/customer", icon: Contact },
     { title: "Master Unit", href: "/admin/master-unit", icon: Building2 },
   ],
   manager: [
     { title: "Dashboard", href: "/manager/dashboard", icon: LayoutDashboard },
+    { title: "Register SPR", href: "/manager/spr", icon: FileCheck2 },
     { title: "Laporan Keuangan", href: "/manager/keuangan", icon: Banknote },
     { title: "Manajemen Lead", href: "/manager/lead", icon: Users },
     { title: "Pantauan Transaksi", href: "/manager/transaksi", icon: ReceiptText },
@@ -83,12 +84,13 @@ export const ROLE_NAV_ITEMS: Record<string, NavItem[]> = {
   ],
   director: [
     { title: "Dashboard", href: "/director/dashboard", icon: LayoutDashboard },
-    { title: "Pusat Laporan", href: "/manager/laporan", icon: BarChart3 },
-    { title: "Laporan Keuangan", href: "/manager/keuangan", icon: Banknote },
+    { title: "Agenda Akad & BAST", href: "/director/agenda", icon: CalendarDays },
+    { title: "Lead", href: "/director/lead", icon: Users },
+    { title: "Transaksi", href: "/director/transaksi", icon: ReceiptText },
   ],
 };
 
-const ROLE_METADATA: Record<string, { title: string; badge: string; colorClass: string }> = {
+export const ROLE_METADATA: Record<string, { title: string; badge: string; colorClass: string }> = {
   marketing: {
     title: "Marketing Portal",
     badge: "Marketing",
@@ -135,11 +137,13 @@ export function Sidebar({ role, className = "" }: SidebarProps) {
     if (role) return role.toLowerCase();
     if (pathname.startsWith("/admin")) return "admin";
     if (pathname.startsWith("/manager")) return "manager";
+    if (pathname.startsWith("/director")) return "director";
+    if (pathname.startsWith("/digital-marketing")) return "digital_marketing";
+    if (pathname.startsWith("/field-supervisor")) return "field_supervisor";
     return "marketing";
   }, [role, pathname]);
 
   const navItems = ROLE_NAV_ITEMS[normalizedRole] || ROLE_NAV_ITEMS.marketing;
-  const meta = ROLE_METADATA[normalizedRole] || ROLE_METADATA.marketing;
 
   // Determine if a navigation link is currently active
   const isLinkActive = (href: string): boolean => {

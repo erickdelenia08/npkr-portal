@@ -659,6 +659,7 @@ export async function getManagerDashboardData(
     PEMBERKASAN: "Pemberkasan",
     PROSES_BANK: "Proses bank",
     PEMBAYARAN: "Pembayaran",
+    AKAD: "Akad",
     AKAD_AJB: "Akad / AJB",
     SERAH_TERIMA: "Serah terima",
     BATAL: "Batal",

@@ -1,92 +1,6 @@
-// import { Role } from "@/generated/prisma";
+import { KategoriUnit, Role } from "@/generated/prisma"; // sesuaikan path jika pakai "../generated/prisma"
 import { prisma } from "@/lib/prisma";
-// import bcrypt from "bcryptjs";
-
-// async function main() {
-//     console.log("Memulai proses seeding...");
-
-//     const saltRounds = 10;
-
-//     const users = [
-//         {
-//             username: "nia",
-//             nama: "Nia",
-//             no_hp: "085895130517",
-//             password: await bcrypt.hash("admin123", saltRounds),
-//             role: Role.ADMIN,
-//         },
-//         {
-//             username: "marketing",
-//             nama: "Rigit",
-//             no_hp: "089876543210",
-//             password: await bcrypt.hash("marketing123", saltRounds),
-//             role: Role.MARKETING,
-//         },
-//         {
-//             username: "elin",
-//             nama: "Elin",
-//             no_hp: "08563157982",
-//             password: await bcrypt.hash("manager123", saltRounds),
-//             role: Role.MANAGER,
-//         },
-//         {
-//             username: "manager",
-//             nama: "Manager",
-//             no_hp: "081234567891",
-//             password: await bcrypt.hash("manager123", saltRounds),
-//             role: Role.MANAGER,
-//         },
-//     ];
-
-//     for (const user of users) {
-//         await prisma.user.upsert({
-//             where: {
-//                 username: user.username,
-//             },
-//             update: {
-//                 nama: user.nama,
-//                 no_hp: user.no_hp,
-//                 password: user.password,
-//                 role: user.role,
-//             },
-//             create: user,
-//         });
-
-//         console.log(`User ${user.username} berhasil di-seed.`);
-//     }
-
-//     console.log("Seeding berhasil!");
-// }
-
-// main()
-//     .then(async () => {
-//         await prisma.$disconnect();
-//     })
-//     .catch(async (e) => {
-//         console.error("Terjadi kesalahan saat seeding:", e);
-//         await prisma.$disconnect();
-//         process.exit(1);
-//     });
-
-
-import { KategoriUnit } from "../generated/prisma";
-
-/**
- * Seed Master Tipe dan Master Unit New Puri Kencana.
- *
- * Lokasi file yang disarankan: prisma/seed-master-unit.ts
- * Import "../generated/prisma" mengikuti output generator pada schema.prisma.
- *
- * Aman dijalankan berulang kali:
- * - MasterTipe dicari berdasarkan kategori + luas bangunan + luas tanah.
- * - MasterUnit dicari berdasarkan kode blok.
- * - Status unit yang sudah ada TIDAK diubah.
- * - harga_khusus yang sudah ada TIDAK diubah.
- *
- * Harga yang belum diberikan:
- * - Kavling 84 m²: 0 (placeholder)
- * - Komersil 40/60: 0 (placeholder)
- */
+import bcrypt from "bcryptjs";
 
 type UnitSpec = {
     prefix: string;
@@ -186,7 +100,61 @@ function getNamaTipe(spec: UnitSpec): string {
     return `${spec.kategori === "SUBSIDI" ? "Subsidi" : "Komersil"} ${spec.luasBangunan}/${spec.luasTanah}`;
 }
 
-async function main() {
+async function seedUsers() {
+    console.log("Memulai seeding User...");
+    const saltRounds = 10;
+
+    const users = [
+        {
+            username: "nia",
+            nama: "Nia",
+            no_hp: "085895130517",
+            password: await bcrypt.hash("admin123", saltRounds),
+            role: Role.ADMIN,
+        },
+        {
+            username: "marketing",
+            nama: "Rigit",
+            no_hp: "089876543210",
+            password: await bcrypt.hash("marketing123", saltRounds),
+            role: Role.MARKETING,
+        },
+        {
+            username: "elin",
+            nama: "Elin",
+            no_hp: "08563157982",
+            password: await bcrypt.hash("manager123", saltRounds),
+            role: Role.MANAGER,
+        },
+        {
+            username: "manager",
+            nama: "Manager",
+            no_hp: "081234567891",
+            password: await bcrypt.hash("manager123", saltRounds),
+            role: Role.MANAGER,
+        },
+    ];
+
+    for (const user of users) {
+        await prisma.user.upsert({
+            where: { username: user.username },
+            update: {
+                nama: user.nama,
+                no_hp: user.no_hp,
+                password: user.password,
+                role: user.role,
+            },
+            create: user,
+        });
+
+        console.log(`User ${user.username} berhasil di-seed.`);
+    }
+
+    console.log("Seeding User selesai.\n");
+}
+
+async function seedMasterUnits() {
+    console.log("Memulai seeding Master Tipe & Master Unit...");
     const tipeIdByKey = new Map<string, number>();
 
     // Buat atau perbarui MasterTipe terlebih dahulu.
@@ -255,7 +223,6 @@ async function main() {
                     data: {
                         ...unitData,
                         blok,
-                        // status_unit mengikuti default schema: AVAILABLE
                     },
                 });
                 created++;
@@ -272,15 +239,21 @@ async function main() {
     console.log(`Total unit pada konfigurasi: ${total}`);
     console.log(`Unit baru dibuat: ${created}`);
     console.log(`Unit existing disinkronkan: ${updated}`);
-    console.log(`Master tipe digunakan: ${tipeIdByKey.size}`);
-    console.log(
-        "Catatan: harga Kavling 84 dan Komersil 40/60 masih 0 (placeholder).",
-    );
+    console.log(`Master tipe digunakan: ${tipeIdByKey.size}\n`);
+}
+
+async function main() {
+    console.log("=== Memulai seluruh proses seeding ===\n");
+
+    await seedUsers();
+    await seedMasterUnits();
+
+    console.log("=== Seluruh proses seeding berhasil! ===");
 }
 
 main()
     .catch((error) => {
-        console.error("Seed Master Unit gagal:", error);
+        console.error("Terjadi kesalahan saat seeding:", error);
         process.exitCode = 1;
     })
     .finally(async () => {

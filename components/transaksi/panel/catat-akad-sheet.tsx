@@ -52,6 +52,7 @@ export function CatatAkadSheet({
   const [selectedPengajuanId, setSelectedPengajuanId] = useState<number | "">(
     sp3kBanks.length === 1 ? sp3kBanks[0].id : ""
   );
+  const [jenisAkad, setJenisAkad] = useState<"AJB" | "PPJB">(isKpr ? "PPJB" : "AJB");
   const [namaNotaris, setNamaNotaris] = useState(initialNotaris || "");
   const [tglAkad, setTglAkad] = useState(today);
 
@@ -80,20 +81,18 @@ export function CatatAkadSheet({
     }
 
     startTransition(async () => {
-      const targetTahap = isKpr ? "AKAD_KREDIT" : "AJB";
-
       const res = await updateTransactionStatus({
         transaksiId,
         leadId,
         version,
-        tahapDetail: targetTahap as TahapDetail,
+        tahapDetail: "AKAD",
         fromDetail: currentTahapDetail as TahapDetail,
+        jenisAkad,
         namaNotaris: namaNotaris.trim(),
         tglAkad,
-        tglAjb: !isKpr ? tglAkad : undefined,
         pengajuanTerpilihId:
           isKpr && selectedPengajuanId ? Number(selectedPengajuanId) : undefined,
-        catatanAdmin: `[AKAD] Pencatatan akad resmi oleh Notaris ${namaNotaris.trim()} pada ${tglAkad}.`,
+        catatanAdmin: `[AKAD] Pencatatan akad resmi (${jenisAkad}) oleh Notaris ${namaNotaris.trim()} pada ${tglAkad}.`,
       });
 
       if (res.success) {
@@ -154,6 +153,37 @@ export function CatatAkadSheet({
               {sp3kBanks[0].bank.nama} (SP3K #{sp3kBanks[0].nomor_pengajuan})
             </div>
           )}
+
+          {/* Jenis Akad (AJB / PPJB) */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-carbon-ink">
+              Jenis Akad <span className="text-rose-500">*</span>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setJenisAkad("PPJB")}
+                className={`py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                  jenisAkad === "PPJB"
+                    ? "border-deep-teal bg-teal-50 text-deep-teal shadow-2xs"
+                    : "border-mist bg-white text-graphite hover:border-slate/40"
+                }`}
+              >
+                PPJB (Pengikatan)
+              </button>
+              <button
+                type="button"
+                onClick={() => setJenisAkad("AJB")}
+                className={`py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                  jenisAkad === "AJB"
+                    ? "border-deep-teal bg-teal-50 text-deep-teal shadow-2xs"
+                    : "border-mist bg-white text-graphite hover:border-slate/40"
+                }`}
+              >
+                AJB (Akta Jual Beli)
+              </button>
+            </div>
+          </div>
 
           {/* Nama Notaris */}
           <div className="space-y-1.5">

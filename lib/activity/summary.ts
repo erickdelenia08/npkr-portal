@@ -29,6 +29,16 @@ export interface SummaryContext {
   cancelledCount?: number | null;
   isKavling?: boolean | null;
   customText?: string | null;
+  pemohonName?: string | null;
+  oldPemohonName?: string | null;
+  newPemohonName?: string | null;
+  oldBuyerName?: string | null;
+  newBuyerName?: string | null;
+  nomorSpr?: string | null;
+  oldBlok?: string | null;
+  newBlok?: string | null;
+  targetBlok?: string | null;
+  targetBuyerName?: string | null;
 }
 
 function formatNominal(amount: number | null | undefined): string {
@@ -188,6 +198,50 @@ export function buildActivitySummary(
     case "UNIT_TYPE_CHANGED":
       return `${actor} mengubah tipe ${blokStr} dari ${ctx.oldTipe || "-"} ke ${
         ctx.newTipe || "-"
+      }${ctx.alasan ? ` (alasan: ${ctx.alasan})` : ""}`;
+
+    case "PEMOHON_ADDED":
+      return `${actor} menambahkan pemohon KPR "${ctx.pemohonName || "-"}" untuk ${blokStr}`;
+
+    case "PEMOHON_UPDATED":
+      return `${actor} memperbarui profil pemohon KPR "${ctx.pemohonName || "-"}" untuk ${blokStr}`;
+
+    case "PEMOHON_VERIFIED":
+      return `${actor} memverifikasi pemohon KPR "${ctx.pemohonName || "-"}" untuk ${blokStr}`;
+
+    case "PEMOHON_REPLACED":
+      return `${actor} mengganti pemohon KPR dari "${ctx.oldPemohonName || "-"}" ke "${
+        ctx.newPemohonName || "-"
+      }" untuk ${blokStr}${ctx.alasan ? ` (alasan: ${ctx.alasan})` : ""}`;
+
+    case "PEMBELI_CHANGED":
+      return `${actor} mengubah pembeli transaksi dari "${ctx.oldBuyerName || "-"}" ke "${
+        ctx.newBuyerName || "-"
+      }" untuk ${blokStr}${ctx.alasan ? ` (alasan: ${ctx.alasan})` : ""}`;
+
+    case "UNIT_CHANGED":
+      return `${actor} memindahkan transaksi dari unit ${ctx.oldBlok || "-"} ke unit ${
+        ctx.newBlok || "-"
+      }${ctx.alasan ? ` (alasan: ${ctx.alasan})` : ""}`;
+
+    case "UNIT_SWAPPED":
+      return `${actor} menukar unit ${ctx.oldBlok || "-"} dengan unit ${
+        ctx.targetBlok || "-"
+      }${ctx.targetBuyerName ? ` (transaksi ${ctx.targetBuyerName})` : ""}${
+        ctx.alasan ? ` (alasan: ${ctx.alasan})` : ""
+      }`;
+
+    case "SPR_ISSUED":
+      return `${actor} menerbitkan Surat Pemesanan Rumah (SPR) nomor ${ctx.nomorSpr || "-"}`;
+
+    case "SPR_REPLACED":
+      return `${actor} memperbarui Surat Pemesanan Rumah (SPR) menjadi nomor ${
+        ctx.nomorSpr || "-"
+      }${ctx.alasan ? ` (alasan: ${ctx.alasan})` : ""}`;
+
+    case "SPR_CANCELLED":
+      return `${actor} membatalkan Surat Pemesanan Rumah (SPR) nomor ${
+        ctx.nomorSpr || "-"
       }${ctx.alasan ? ` (alasan: ${ctx.alasan})` : ""}`;
 
     default:

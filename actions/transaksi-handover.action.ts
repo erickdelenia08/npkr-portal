@@ -128,22 +128,7 @@ export async function handoverTransaksi(
         },
       });
 
-      // 6. Record in Aktivitas (Lead interaction timeline if associated lead exists)
-      const cleanNote = catatan?.trim() ? ` Catatan: ${catatan.trim()}` : "";
-      if (trx.itj?.lead_id) {
-        await tx.aktivitas.create({
-          data: {
-            lead_id: trx.itj.lead_id,
-            user_id: currentUserId,
-            jenis: "LAINNYA",
-            hasil: "TERTARIK",
-            catatan: `[HANDOVER PIC TRANSAKSI] Tanggung jawab transaksi unit ${trx.unit.blok} dialihkan dari ${prevPicName} ke ${targetUser.nama}.${cleanNote}`,
-            created_at: now,
-          },
-        });
-      }
-
-      // 7. Record in append-only ActivityLog
+      // 6. Record in append-only ActivityLog
       await logActivity(tx, {
         entityType: "TRANSAKSI",
         entityId: trx.id,

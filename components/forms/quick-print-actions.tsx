@@ -1,19 +1,24 @@
 "use client";
 
 import React, { useState } from "react";
-import { Printer, FileText, Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Printer, FileText, Loader2, Sparkles, ScrollText } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { terbitkanSPR } from "@/actions/spr.action";
 
 interface QuickPrintActionsProps {
   transaksiId: number;
   hasPembayaran: boolean;
+  activeSprNumber?: string | null;
 }
 
 export function QuickPrintActions({
   transaksiId,
   hasPembayaran,
+  activeSprNumber,
 }: QuickPrintActionsProps) {
+  const router = useRouter();
   const [isPrintingSpr, setIsPrintingSpr] = useState(false);
   const [isPrintingKwitansi, setIsPrintingKwitansi] = useState(false);
 
@@ -45,29 +50,49 @@ export function QuickPrintActions({
   const handlePrintSpr = async () => {
     if (isPrintingSpr) return;
 
-    const toastId = toast.loading("Memproses berkas SPR (Surat Pesanan Rumah)...", {
-      description: `Menyiapkan format dokumen transaksi #${transaksiId}.`,
-    });
+    setIsPrintingSpr(true);
 
     try {
-      setIsPrintingSpr(true);
+      // Jika belum memiliki nomor SPR aktif, terbitkan terlebih dahulu
+      if (!activeSprNumber) {
+        const issueToastId = toast.loading("Menerbitkan Surat Pemesanan Rumah (SPR)...", {
+          description: "Mengambil nomor urut resmi dan membuat snapshot data.",
+        });
+
+        const issueRes = await terbitkanSPR({ transaksiId });
+        if (!issueRes.success) {
+          toast.dismiss(issueToastId);
+          throw new Error(issueRes.error || "Gagal menerbitkan SPR.");
+        }
+
+        toast.success(issueRes.message || "SPR berhasil diterbitkan!", {
+          id: issueToastId,
+        });
+
+        router.refresh();
+      }
+
+      const downloadToastId = toast.loading("Mengunduh berkas SPR...", {
+        description: `Menyiapkan format Word (.docx) untuk transaksi #${transaksiId}.`,
+      });
+
       const res = await fetch(`/api/documents/spr?transactionId=${transaksiId}`);
 
       if (!res.ok) {
         const errorText = await res.text();
+        toast.dismiss(downloadToastId);
         throw new Error(errorText || "Gagal menghasilkan dokumen SPR");
       }
 
       await downloadFileFromResponse(res, `SPR-${transaksiId}.docx`);
 
       toast.success("Dokumen SPR berhasil diunduh!", {
-        id: toastId,
-        description: "File .docx siap dicetak atau diedit.",
+        id: downloadToastId,
+        description: "File .docx siap dicetak atau ditandatangani.",
       });
     } catch (error: unknown) {
       const errorMessage = error instanceof Error ? error.message : "Terjadi kesalahan";
-      toast.error("Gagal mencetak SPR", {
-        id: toastId,
+      toast.error("Gagal memproses SPR", {
         description: errorMessage,
       });
     } finally {
@@ -116,7 +141,6 @@ export function QuickPrintActions({
   };
 
   return (
-    /* Menggunakan grid 2 kolom di HP agar tombol Cetak SPR & Kwitansi simetris */
     <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
       <Button
         type="button"
@@ -124,14 +148,23 @@ export function QuickPrintActions({
         size="sm"
         disabled={isPrintingSpr}
         onClick={handlePrintSpr}
+        title={activeSprNumber ? `Nomor: ${activeSprNumber}` : "Terbitkan nomor SPR baru"}
         className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 text-xs text-carbon-ink border-mist hover:bg-bone transition-all shadow-subtle disabled:opacity-60"
       >
         {isPrintingSpr ? (
           <Loader2 className="w-3.5 h-3.5 text-deep-teal animate-spin" />
-        ) : (
+        ) : activeSprNumber ? (
           <FileText className="w-3.5 h-3.5 text-deep-teal" />
+        ) : (
+          <ScrollText className="w-3.5 h-3.5 text-deep-teal" />
         )}
-        <span>{isPrintingSpr ? "Menyiapkan..." : "Cetak SPR"}</span>
+        <span>
+          {isPrintingSpr
+            ? "Memproses..."
+            : activeSprNumber
+              ? "Unduh SPR"
+              : "Terbitkan SPR"}
+        </span>
       </Button>
 
       <Button

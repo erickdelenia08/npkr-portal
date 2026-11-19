@@ -6,7 +6,8 @@ export type TahapMakro =
   | "PEMBERKASAN"
   | "PROSES_BANK"
   | "PEMBAYARAN"
-  | "AKAD_AJB"
+  | "AKAD"
+  | "AKAD_AJB" // Kept as alias for backward compatibility
   | "SERAH_TERIMA"
   | "BATAL";
 
@@ -18,55 +19,60 @@ export interface StageOption {
 
 /**
  * Determines the initial TahapDetail upon transaction creation based on payment method and unit category.
- * - KPR: PENGUMPULAN_DOKUMEN
- * - CASH_KERAS: PEMBERKASAN_LEGALITAS
- * - CASH_TEMPO: PEMBERKASAN_PPJB
+ * In the target 7-stage pipeline, all transactions start at PEMBERKASAN.
  */
 export function getInitialTahapDetail(
-  metode: MetodeBayar,
+  _metode?: MetodeBayar,
   _kategori?: KategoriUnit | string | null
 ): TahapDetail {
-  switch (metode) {
-    case "KPR":
-      return "PENGUMPULAN_DOKUMEN";
-    case "CASH_KERAS":
-      return "PEMBERKASAN_LEGALITAS";
-    case "CASH_TEMPO":
-      return "PEMBERKASAN_PPJB";
-    default:
-      return "PENGUMPULAN_DOKUMEN";
-  }
+  return "PEMBERKASAN";
 }
 
 /**
  * Single Source of Truth (SSOT): Canonical detail -> macro mapping.
  */
-export const MAKRO_OF: Record<TahapDetail, TahapMakro> = {
-  PENGUMPULAN_DOKUMEN: "PEMBERKASAN",
+export const MAKRO_OF: Record<TahapDetail | string, TahapMakro> = {
+  // Canonical 7 stages
+  PEMBERKASAN: "PEMBERKASAN",
   PROSES_BANK: "PROSES_BANK",
-  AKAD_KREDIT: "AKAD_AJB",
-  PEMBERKASAN_LEGALITAS: "PEMBERKASAN",
-  MENUNGGU_PELUNASAN: "PEMBAYARAN",
-  PEMBERKASAN_PPJB: "PEMBERKASAN",
-  PEMBAYARAN_DP: "PEMBAYARAN",
-  CICILAN_BERJALAN: "PEMBAYARAN",
+  PEMBAYARAN_BERTAHAP: "PEMBAYARAN",
   PELUNASAN: "PEMBAYARAN",
-  AJB: "AKAD_AJB",
+  AKAD: "AKAD",
   BAST: "SERAH_TERIMA",
   BATAL: "BATAL",
+
+  // Legacy mappings for backward compatibility
+  PENGUMPULAN_DOKUMEN: "PEMBERKASAN",
+  PEMBERKASAN_LEGALITAS: "PEMBERKASAN",
+  PEMBERKASAN_PPJB: "PEMBERKASAN",
+  MENUNGGU_PELUNASAN: "PEMBAYARAN",
+  PEMBAYARAN_DP: "PEMBAYARAN",
+  CICILAN_BERJALAN: "PEMBAYARAN",
+  AKAD_KREDIT: "AKAD",
+  AJB: "AKAD",
 };
 
 /**
  * Returns all detail stages that map to a given macro stage.
  */
 export function detailsOf(makro: TahapMakro): TahapDetail[] {
-  return (Object.keys(MAKRO_OF) as TahapDetail[]).filter((k) => MAKRO_OF[k] === makro);
+  const targetMakro = makro === "AKAD_AJB" ? "AKAD" : makro;
+  const canonicalList: TahapDetail[] = [
+    "PEMBERKASAN",
+    "PROSES_BANK",
+    "PEMBAYARAN_BERTAHAP",
+    "PELUNASAN",
+    "AKAD",
+    "BAST",
+    "BATAL",
+  ];
+  return canonicalList.filter((k) => MAKRO_OF[k] === targetMakro);
 }
 
 /**
  * Single Source of Truth (SSOT): Canonical detail -> macro getter.
  */
-export function getMacroTahap(detail: TahapDetail): TahapMakro {
+export function getMacroTahap(detail: TahapDetail | string): TahapMakro {
   return MAKRO_OF[detail] ?? "PEMBERKASAN";
 }
 
@@ -76,40 +82,20 @@ export function getMacroTahap(detail: TahapDetail): TahapMakro {
 export function getAllowedDetailsForMetode(metode: MetodeBayar): TahapDetail[] {
   switch (metode) {
     case "KPR":
-      return [
-        "PENGUMPULAN_DOKUMEN",
-        "PROSES_BANK",
-        "AKAD_KREDIT",
-        "BAST",
-        "BATAL",
-      ];
+      return ["PEMBERKASAN", "PROSES_BANK", "AKAD", "BAST", "BATAL"];
     case "CASH_KERAS":
-      return [
-        "PEMBERKASAN_LEGALITAS",
-        "MENUNGGU_PELUNASAN",
-        "PELUNASAN",
-        "AJB",
-        "BAST",
-        "BATAL",
-      ];
+      return ["PEMBERKASAN", "PELUNASAN", "AKAD", "BAST", "BATAL"];
     case "CASH_TEMPO":
       return [
-        "PEMBERKASAN_PPJB",
-        "PEMBAYARAN_DP",
-        "CICILAN_BERJALAN",
+        "PEMBERKASAN",
+        "PEMBAYARAN_BERTAHAP",
         "PELUNASAN",
-        "AJB",
+        "AKAD",
         "BAST",
         "BATAL",
       ];
     default:
-      return [
-        "PENGUMPULAN_DOKUMEN",
-        "PROSES_BANK",
-        "AKAD_KREDIT",
-        "BAST",
-        "BATAL",
-      ];
+      return ["PEMBERKASAN", "PROSES_BANK", "AKAD", "BAST", "BATAL"];
   }
 }
 
@@ -120,7 +106,7 @@ export const MACRO_STAGES: { key: TahapMakro; label: string }[] = [
   { key: "PEMBERKASAN", label: "Pemberkasan" },
   { key: "PROSES_BANK", label: "Proses Bank" },
   { key: "PEMBAYARAN", label: "Pembayaran" },
-  { key: "AKAD_AJB", label: "Akad" },
+  { key: "AKAD", label: "Akad" },
   { key: "SERAH_TERIMA", label: "Serah Terima" },
   { key: "BATAL", label: "Batal" },
 ];
@@ -129,28 +115,30 @@ export const MACRO_STAGES: { key: TahapMakro; label: string }[] = [
  * Dynamic Action Panel Stage Options per Payment Method.
  */
 export const STAGES_KPR: StageOption[] = [
-  { detail: "PENGUMPULAN_DOKUMEN", macro: "PEMBERKASAN", label: "Pengumpulan dokumen" },
-  { detail: "PROSES_BANK", macro: "PROSES_BANK", label: "Proses bank" },
-  { detail: "AKAD_KREDIT", macro: "AKAD_AJB", label: "Akad kredit" },
+  { detail: "PEMBERKASAN", macro: "PEMBERKASAN", label: "Pemberkasan" },
+  { detail: "PROSES_BANK", macro: "PROSES_BANK", label: "Proses Bank" },
+  { detail: "AKAD", macro: "AKAD", label: "Akad" },
   { detail: "BAST", macro: "SERAH_TERIMA", label: "Serah terima (BAST)" },
   { detail: "BATAL", macro: "BATAL", label: "Pembatalan transaksi" },
 ];
 
 export const STAGES_CASH_KERAS: StageOption[] = [
-  { detail: "PEMBERKASAN_LEGALITAS", macro: "PEMBERKASAN", label: "Pemberkasan legalitas" },
-  { detail: "MENUNGGU_PELUNASAN", macro: "PEMBAYARAN", label: "Menunggu pelunasan" },
+  { detail: "PEMBERKASAN", macro: "PEMBERKASAN", label: "Pemberkasan" },
   { detail: "PELUNASAN", macro: "PEMBAYARAN", label: "Pelunasan" },
-  { detail: "AJB", macro: "AKAD_AJB", label: "Akad" },
+  { detail: "AKAD", macro: "AKAD", label: "Akad" },
   { detail: "BAST", macro: "SERAH_TERIMA", label: "Serah terima (BAST)" },
   { detail: "BATAL", macro: "BATAL", label: "Pembatalan transaksi" },
 ];
 
 export const STAGES_CASH_TEMPO: StageOption[] = [
-  { detail: "PEMBERKASAN_PPJB", macro: "PEMBERKASAN", label: "Pemberkasan PPJB" },
-  { detail: "PEMBAYARAN_DP", macro: "PEMBAYARAN", label: "Pembayaran DP" },
-  { detail: "CICILAN_BERJALAN", macro: "PEMBAYARAN", label: "Cicilan berjalan" },
+  { detail: "PEMBERKASAN", macro: "PEMBERKASAN", label: "Pemberkasan" },
+  {
+    detail: "PEMBAYARAN_BERTAHAP",
+    macro: "PEMBAYARAN",
+    label: "Pembayaran bertahap",
+  },
   { detail: "PELUNASAN", macro: "PEMBAYARAN", label: "Pelunasan" },
-  { detail: "AJB", macro: "AKAD_AJB", label: "Akad" },
+  { detail: "AKAD", macro: "AKAD", label: "Akad" },
   { detail: "BAST", macro: "SERAH_TERIMA", label: "Serah terima (BAST)" },
   { detail: "BATAL", macro: "BATAL", label: "Pembatalan transaksi" },
 ];
@@ -200,6 +188,7 @@ export const MACRO_STAGE_LABELS: Record<TahapMakro, string> = {
   PEMBERKASAN: "Pemberkasan",
   PROSES_BANK: "Proses KPR",
   PEMBAYARAN: "Pembayaran",
+  AKAD: "Akad",
   AKAD_AJB: "Akad",
   SERAH_TERIMA: "Serah Terima (BAST)",
   BATAL: "Dibatalkan",
@@ -244,9 +233,10 @@ export function getUiStepsForMetode(metode: MetodeBayar | string): UiStepDefinit
 
 export function getActiveStepForStage(
   detail: TahapDetail | string,
-  metode: MetodeBayar | string
+  _metode?: MetodeBayar | string
 ): UiStepId {
   switch (detail) {
+    case "PEMBERKASAN":
     case "PENGUMPULAN_DOKUMEN":
     case "PEMBERKASAN_LEGALITAS":
     case "PEMBERKASAN_PPJB":
@@ -255,12 +245,14 @@ export function getActiveStepForStage(
     case "PROSES_BANK":
       return "proses-bank";
 
+    case "PEMBAYARAN_BERTAHAP":
     case "MENUNGGU_PELUNASAN":
     case "PEMBAYARAN_DP":
     case "CICILAN_BERJALAN":
     case "PELUNASAN":
       return "pembayaran";
 
+    case "AKAD":
     case "AKAD_KREDIT":
     case "AJB":
     case "BAST":
@@ -297,7 +289,6 @@ export function getStepStatus(
     return "selesai";
   }
   if (targetOrder === currentOrder) {
-    // Special check for step 3: if in BAST, it's completed
     if (stepId === "akad-bast" && currentTahapDetail === "BAST") {
       return "selesai";
     }

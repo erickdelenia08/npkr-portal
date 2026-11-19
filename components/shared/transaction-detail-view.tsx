@@ -12,8 +12,8 @@ import { MAKRO_OF } from "@/lib/transaksi/stage-map";
 import { DynamicActionPanel } from "@/components/forms/dynamic-action-panel";
 import { QuickPrintActions } from "@/components/forms/quick-print-actions";
 import { HandoverTransaksiDialog } from "@/components/forms/handover-dialog";
-import { getTransactionHistory, type ActivityLogFeedItem } from "@/actions/activity";
-import { TransactionAuditTrail } from "@/components/shared/transaction-audit-trail";
+import { buildTransactionJourney } from "@/lib/journey/journey-service";
+import { TransactionJourneyView } from "@/components/journey/transaction-journey-view";
 import { TransactionCustomerUnitAccordions } from "@/components/shared/transaction-customer-unit-accordions";
 import {
   TransactionFinancialSummary,
@@ -52,9 +52,20 @@ export async function TransactionDetailView({
         },
       },
       dokumen: true,
+      pemohon_transaksi: {
+        include: {
+          dokumen_pemohon: true,
+        },
+        orderBy: {
+          urutan: "asc",
+        },
+      },
       pengajuan_kpr: {
         include: {
           bank: true,
+          pemohon_transaksi: true,
+          dokumen: true,
+          dokumen_tambahan: true,
           logs: {
             include: {
               actor: {
@@ -72,7 +83,53 @@ export async function TransactionDetailView({
           nomor_pengajuan: "desc",
         },
       },
+      riwayat_pemohon: {
+        include: {
+          bank: true,
+          pemohon_lama: {
+            select: {
+              id: true,
+              nama: true,
+              nik: true,
+            },
+          },
+          pemohon_baru: {
+            select: {
+              id: true,
+              nama: true,
+              nik: true,
+            },
+          },
+          pengajuan_lama: {
+            select: {
+              id: true,
+              nomor_pengajuan: true,
+              status: true,
+            },
+          },
+          pengajuan_baru: {
+            select: {
+              id: true,
+              nomor_pengajuan: true,
+              status: true,
+            },
+          },
+          actor: {
+            select: {
+              id: true,
+              nama: true,
+            },
+          },
+        },
+        orderBy: {
+          created_at: "desc",
+        },
+      },
       checklist_bast: true,
+      spr: {
+        where: { status: "AKTIF" },
+        take: 1,
+      },
       unit: {
         include: {
           tipe: true,
@@ -109,6 +166,20 @@ export async function TransactionDetailView({
     currentUserRole === "ADMIN";
 
   const canHandover = canEdit || currentUserRole === "MANAGER";
+  const canManagePayment = currentUserRole === "ADMIN" || currentUserRole === "MANAGER";
+
+  const primaryPemohon =
+    transaksi.pemohon_transaksi.find((p) => p.is_primary && p.status === "AKTIF") ||
+    transaksi.pemohon_transaksi.find((p) => p.status === "AKTIF") ||
+    transaksi.pemohon_transaksi[0] ||
+    null;
+
+  const activeSubmissions = transaksi.pengajuan_kpr.filter(
+    (p) => primaryPemohon?.id && p.pemohon_transaksi_id === primaryPemohon.id
+  );
+
+  const activeSpr = transaksi.spr[0] || null;
+  const hasSp3k = transaksi.pengajuan_kpr.some((p) => p.status === "SP3K");
 
   // Fetch or auto-seed master bank list
   let masterBanks = await prisma.bank.findMany({
@@ -131,11 +202,7 @@ export async function TransactionDetailView({
     });
   }
 
-  let auditLogs: ActivityLogFeedItem[] = [];
-  if (isManager) {
-    const historyRes = await getTransactionHistory(transaksi.id);
-    auditLogs = historyRes.success && historyRes.data ? historyRes.data : [];
-  }
+  const journeyData = isManager ? await buildTransactionJourney(transaksi.id) : null;
 
   const formatDate = (date: Date): string =>
     new Intl.DateTimeFormat("id-ID", {
@@ -191,76 +258,92 @@ export async function TransactionDetailView({
     voidReason: p.void_reason || null,
   }));
 
+  function getInitials(name: string) {
+    if (!name) return "NN";
+    // Pecah berdasarkan spasi, ambil karakter pertama dari maksimal 2 kata pertama
+    const words = name.trim().split(/\s+/);
+    if (words.length === 1) return words[0].substring(0, 2).toUpperCase();
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+  function formatName(name?: string | null): string {
+    if (!name) return "-";
+    return name
+      .toLowerCase()
+      .replace(/\b\w/g, (char) => char.toUpperCase());
+  }
+
   return (
     <div className="flex flex-col gap-6 pb-12">
       {/* ─── 1. HEADER & READ-ONLY BANNER ─── */}
-      <div className="order-1 space-y-4">
-        {/* Read-Only Access Banner for non-PIC / non-Admin */}
-        {!canEdit && (
-          <div className="flex items-center gap-3 p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
-            <ShieldCheck className="w-5 h-5 text-amber-600 shrink-0" />
-            <div>
-              <p className="font-bold">Mode Hanya Baca (Read-Only)</p>
-              <p className="text-amber-800 mt-0.5">
-                Perubahan progres dan pencatatan pembayaran hanya dapat dilakukan oleh Marketing PIC (
-                <span className="font-semibold">{transaksi.pic.nama}</span>) atau Administrator.
-              </p>
-            </div>
-          </div>
-        )}
+      {/* Header Card */}
+      {/* Header Card */}
+      <div className="bg-white p-4 sm:p-5 rounded-xl border border-mist shadow-subtle flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 sm:gap-5">
 
-        {/* Header Card */}
-        <div className="bg-white p-4 sm:p-5 rounded-lg border border-mist shadow-subtle flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          {/* Bagian Kiri: Informasi Konsumen, Unit & Status */}
-          <div className="space-y-1.5">
-            <div className="flex flex-row justify-between sm:items-center gap-2 sm:gap-3">
-              <h1 className="text-xl sm:text-2xl font-bold text-carbon-ink tracking-tight">
-                {transaksi.customer.nama_ktp}
+        {/* Bagian Kiri: Avatar, Informasi Konsumen, Unit & Status */}
+        <div className="flex items-center gap-3 sm:gap-4">
+
+          {/* Avatar Inisial (Center Vertikal Terjamin) */}
+          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-teal-50 text-deep-teal border border-teal-100 flex items-center justify-center text-lg sm:text-xl font-bold shrink-0">
+            {getInitials(transaksi.customer.nama_ktp)}
+          </div>
+
+          {/* Teks & Meta (Bungkus flex-1 agar teks tidak mendorong avatar) */}
+          <div className="space-y-1.5 sm:space-y-2 flex-1 min-w-0">
+            {/* Nama & Badges */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
+              <h1 className="text-xl sm:text-2xl font-bold text-carbon-ink tracking-tight truncate">
+                {formatName(transaksi.customer.nama_ktp)}
               </h1>
 
-              {/* Badge Unit & Status dalam satu baris fleksibel */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-teal-50 text-deep-teal border border-teal-200">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide bg-bone text-graphite border border-mist shrink-0">
+                  Blok {transaksi.unit.blok}
+                </span>
+                <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md text-[10px] sm:text-[11px] font-bold tracking-wide bg-teal-50 text-deep-teal border border-teal-200 shrink-0">
                   {MAKRO_OF[transaksi.tahap_detail]}
                 </span>
               </div>
             </div>
 
             {/* Metadata Tanggal & PIC */}
-            <p className="text-xs text-slate font-light">
-              dibuat pada {formatDate(transaksi.created_at)} • PIC:{" "}
-              <span className="font-semibold text-carbon-ink">
-                {transaksi.pic.nama}
+            <p className="text-[11px] sm:text-xs text-slate font-medium flex items-center gap-1.5 flex-wrap">
+              <span>Dibuat {formatDate(transaksi.created_at)}</span>
+              <span className="text-fog">•</span>
+              <span>
+                PIC: <span className="font-bold text-carbon-ink">{transaksi.pic.nama}</span>
               </span>
             </p>
           </div>
+        </div>
 
-          {/* Bagian Kanan: Quick Action Buttons (Responsive Layout) */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-3 lg:pt-0 border-t lg:border-t-0 border-mist">
-            {canHandover && (
-              <div className="w-full sm:w-auto">
-                <HandoverTransaksiDialog
-                  transaksiId={transaksi.id}
-                  blokUnit={transaksi.unit.blok}
-                  currentPicId={transaksi.pic_id}
-                  currentPicName={transaksi.pic.nama}
-                  isLocked={
-                    transaksi.tahap_detail === "BAST" ||
-                    transaksi.tgl_bast !== null ||
-                    transaksi.tahap_detail === "BATAL" ||
-                    transaksi.cancelled_at !== null
-                  }
-                  lockedReason={
-                    transaksi.tahap_detail === "BATAL" || transaksi.cancelled_at !== null
-                      ? "Transaksi telah dibatalkan sehingga penugasan PIC terkunci."
-                      : "Transaksi telah selesai (BAST) sehingga penugasan PIC terkunci."
-                  }
-                />
-              </div>
-            )}
+        {/* Bagian Kanan: Quick Action Buttons */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-4 lg:pt-0 border-t lg:border-t-0 border-mist w-full lg:w-auto">
+          {canHandover && (
+            <div className="w-full sm:w-auto">
+              <HandoverTransaksiDialog
+                transaksiId={transaksi.id}
+                blokUnit={transaksi.unit.blok}
+                currentPicId={transaksi.pic_id}
+                currentPicName={transaksi.pic.nama}
+                isLocked={
+                  transaksi.tahap_detail === "BAST" ||
+                  transaksi.tgl_bast !== null ||
+                  transaksi.tahap_detail === "BATAL" ||
+                  transaksi.cancelled_at !== null
+                }
+                lockedReason={
+                  transaksi.tahap_detail === "BATAL" || transaksi.cancelled_at !== null
+                    ? "Transaksi dibatalkan, penugasan PIC terkunci."
+                    : "Transaksi selesai (BAST), penugasan PIC terkunci."
+                }
+              />
+            </div>
+          )}
+          <div className="w-full sm:w-auto">
             <QuickPrintActions
               transaksiId={transaksi.id}
               hasPembayaran={transaksi.pembayaran.length > 0}
+              activeSprNumber={activeSpr?.nomor_spr ?? null}
             />
           </div>
         </div>
@@ -268,7 +351,7 @@ export async function TransactionDetailView({
 
       {/* ─── 2. CUSTOMER & UNIT INFO ACCORDIONS ─── */}
       {/* Mobile: Urutan 4 | Desktop: Urutan 2 */}
-      <div className="order-4 lg:order-2">
+      <div className="order-2">
         <TransactionCustomerUnitAccordions
           customer={{
             nama_ktp: transaksi.customer.nama_ktp,
@@ -287,12 +370,24 @@ export async function TransactionDetailView({
             metode_bayar: transaksi.metode_bayar,
             tenor_bulan: transaksi.tenor_bulan,
           }}
+          transaksiId={transaksi.id}
+          unitId={transaksi.unit_id}
+          canEdit={canEdit && transaksi.tahap_detail !== "BATAL" && transaksi.tahap_detail !== "BAST"}
+          hasSp3k={hasSp3k}
+          hasActiveSpr={!!activeSpr}
         />
       </div>
 
+      {/* ─── TRANSACTION JOURNEY (Khusus Role MANAGER) ─── */}
+      {isManager && journeyData && (
+        <div className="order-5 lg:order-3">
+          <TransactionJourneyView journey={journeyData} />
+        </div>
+      )}
+
       {/* ─── 3. KARTU PEMBAYARAN KOMPAK (DENGAN SHEET RIWAYAT MOBILE) ─── */}
-      {/* Mobile: Urutan 2 | Desktop: Urutan 3 */}
-      <div className="order-2 lg:order-3">
+      {/* Mobile: Urutan 2 | Desktop: Urutan 4 */}
+      <div className="order-2 lg:order-4">
         <TransactionFinancialSummary
           transaksiId={transaksi.id}
           hargaDeal={hargaDeal}
@@ -303,13 +398,13 @@ export async function TransactionDetailView({
           sisaItj={sisaItj}
           sisaDp={sisaDp}
           payments={payments}
-          canEdit={canEdit}
+          canEdit={canManagePayment}
         />
       </div>
 
       {/* ─── 4. PANEL PROGRES TRANSAKSI ─── */}
-      {/* Mobile: Urutan 3 | Desktop: Urutan 4 */}
-      <div className="order-3 lg:order-4">
+      {/* Mobile: Urutan 3 | Desktop: Urutan 5 */}
+      <div className="order-3 lg:order-5">
         <DynamicActionPanel
           transaksiId={transaksi.id}
           leadId={transaksi.itj.lead_id}
@@ -317,8 +412,8 @@ export async function TransactionDetailView({
           canEdit={canEdit}
           metodeBayar={transaksi.metode_bayar}
           kategoriUnit={transaksi.unit.tipe.kategori}
-          statusPernikahan={transaksi.customer.status_pernikahan}
-          statusPekerjaan={transaksi.customer.status_pekerjaan}
+          statusPernikahan={primaryPemohon?.status_pernikahan ?? null}
+          statusPekerjaan={primaryPemohon?.status_pekerjaan ?? null}
           currentTahapDetail={transaksi.tahap_detail}
           initialNotaris={transaksi.nama_notaris}
           initialTglAkad={
@@ -338,13 +433,42 @@ export async function TransactionDetailView({
           }
           initialPengajuanTerpilihId={transaksi.pengajuan_kpr_terpilih_id}
           initialCatatan={transaksi.catatan_admin}
-          initialVerifiedDocs={transaksi.dokumen
-            .filter((d) => d.status === "LENGKAP")
-            .map((d) => d.jenis)}
-          initialDokumenInfo={transaksi.dokumen.map((d) => ({
-            jenis: d.jenis,
-            diterima_at: d.diterima_at ? toWibDay(d.diterima_at) : null,
-          }))}
+          initialVerifiedDocs={[
+            ...transaksi.dokumen
+              .filter((d) => d.status === "SUDAH")
+              .map((d) => d.jenis),
+            ...(primaryPemohon?.dokumen_pemohon
+              .filter((d) => d.status === "SUDAH")
+              .map((d) => d.jenis) ?? []),
+            ...activeSubmissions.flatMap((p) => [
+              ...(p.dokumen || [])
+                .filter((d) => d.status === "SUDAH")
+                .map((d) => `${d.jenis}_${p.id}`),
+              ...(p.dokumen_tambahan || [])
+                .filter((d) => d.status === "SUDAH")
+                .map((d) => `${d.nama_dokumen}_${p.id}`),
+            ]),
+          ]}
+          initialDokumenInfo={[
+            ...transaksi.dokumen.map((d) => ({
+              jenis: d.jenis,
+              diterima_at: d.diterima_at ? toWibDay(d.diterima_at) : null,
+            })),
+            ...(primaryPemohon?.dokumen_pemohon.map((d) => ({
+              jenis: d.jenis,
+              diterima_at: d.diterima_at ? toWibDay(d.diterima_at) : null,
+            })) ?? []),
+            ...activeSubmissions.flatMap((p) => [
+              ...(p.dokumen || []).map((d) => ({
+                jenis: `${d.jenis}_${p.id}`,
+                diterima_at: d.diterima_at ? toWibDay(d.diterima_at) : null,
+              })),
+              ...(p.dokumen_tambahan || []).map((d) => ({
+                jenis: `${d.nama_dokumen}_${p.id}`,
+                diterima_at: d.diterima_at ? toWibDay(d.diterima_at) : null,
+              })),
+            ]),
+          ]}
           initialChecklistBast={transaksi.checklist_bast.map((b) => ({
             item: b.item,
             status: b.status,
@@ -360,32 +484,53 @@ export async function TransactionDetailView({
             sisaDp,
             lastPaymentDate,
           }}
+          applicants={transaksi.pemohon_transaksi.map((p) => ({
+            id: p.id,
+            nama: p.nama,
+            nik: p.nik,
+            is_primary: p.is_primary,
+            status: p.status,
+            status_pernikahan: p.status_pernikahan,
+            status_pekerjaan: p.status_pekerjaan,
+            dokumen_pemohon: p.dokumen_pemohon.map((d) => ({
+              jenis: d.jenis,
+              status: d.status,
+              diterima_at: d.diterima_at ? toWibDay(d.diterima_at) : null,
+            })),
+          }))}
+          riwayatPemohon={transaksi.riwayat_pemohon.map((r) => ({
+            id: r.id,
+            transaksi_id: r.transaksi_id,
+            pemohon_lama_id: r.pemohon_lama_id,
+            pemohon_baru_id: r.pemohon_baru_id,
+            bank_id: r.bank_id,
+            pengajuan_lama_id: r.pengajuan_lama_id,
+            pengajuan_baru_id: r.pengajuan_baru_id,
+            alasan: r.alasan,
+            actor_id: r.actor_id,
+            created_at: r.created_at,
+            bank: r.bank ? { nama: r.bank.nama, kode: r.bank.kode } : null,
+            pemohon_lama: r.pemohon_lama ? { id: r.pemohon_lama.id, nama: r.pemohon_lama.nama, nik: r.pemohon_lama.nik } : null,
+            pemohon_baru: r.pemohon_baru ? { id: r.pemohon_baru.id, nama: r.pemohon_baru.nama, nik: r.pemohon_baru.nik } : null,
+            pengajuan_lama: r.pengajuan_lama ? { id: r.pengajuan_lama.id, nomor_pengajuan: r.pengajuan_lama.nomor_pengajuan, status: r.pengajuan_lama.status } : null,
+            pengajuan_baru: r.pengajuan_baru ? { id: r.pengajuan_baru.id, nomor_pengajuan: r.pengajuan_baru.nomor_pengajuan, status: r.pengajuan_baru.status } : null,
+            actor: r.actor ? { id: r.actor.id, nama: r.actor.nama } : null,
+          }))}
         />
       </div>
 
       {/* ─── 5. TABEL RIWAYAT PEMBAYARAN (DESKTOP INLINE) ─── */}
-      {/* Mobile: Hidden | Desktop: Urutan 5 */}
-      <div className="hidden lg:block lg:order-5">
+      {/* Mobile: Hidden | Desktop: Urutan 6 */}
+      <div className="hidden lg:block lg:order-6">
         <TransactionPaymentTable
           transaksiId={transaksi.id}
           sisaItj={sisaItj}
           sisaDp={sisaDp}
           totalPaid={totalPaid}
           payments={payments}
-          canEdit={canEdit}
+          canEdit={canManagePayment}
         />
       </div>
-
-      {/* ─── 6. AUDIT TRAIL / RIWAYAT AKTIVITAS (Hanya untuk MANAGER) ─── */}
-      {/* Mobile: Urutan 5 | Desktop: Urutan 6 */}
-      {isManager && (
-        <div className="order-5 lg:order-6">
-          <TransactionAuditTrail
-            logs={auditLogs}
-            transaksiId={transaksi.id}
-          />
-        </div>
-      )}
     </div>
   );
 }

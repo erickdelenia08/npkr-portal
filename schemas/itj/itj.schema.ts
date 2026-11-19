@@ -46,12 +46,12 @@ export const itjSchema = z
     hargaDeal: rupiahAmount(1, "Harga deal harus lebih dari Rp0"),
 
     targetItj: rupiahAmount(
-      300000,
+      0,
       "Target total ITJ minimal Rp300.000"
     ),
 
     nominalDibayar: rupiahAmount(
-      300000,
+      0,
       "ITJ dibayar saat ini minimal Rp300.000"
     ),
 

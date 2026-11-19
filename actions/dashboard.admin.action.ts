@@ -113,9 +113,9 @@ export async function getAdminDashboardData(): Promise<
       },
     });
 
-    // 2. Metric 2: Count DokumenTransaksi where status = 'BELUM_LENGKAP'
+    // 2. Metric 2: Count DokumenTransaksi where status = 'BELUM'
     const pendingDocsCount = await prisma.dokumenTransaksi.count({
-      where: { status: "BELUM_LENGKAP" },
+      where: { status: "BELUM" },
     });
 
     // 3. Metric 3: Count PengajuanKPR where status in ['DIAJUKAN', 'WAWANCARA', 'OTS']
@@ -155,9 +155,9 @@ export async function getAdminDashboardData(): Promise<
       diajukanAt: formatTimestampWIB(item.diajukan_at),
     }));
 
-    // 5. Widget Data 2 (Pending Docs): Top 5 newest DokumenTransaksi where status = 'BELUM_LENGKAP'
+    // 5. Widget Data 2 (Pending Docs): Top 5 newest DokumenTransaksi where status = 'BELUM'
     const rawPendingDocs = await prisma.dokumenTransaksi.findMany({
-      where: { status: "BELUM_LENGKAP" },
+      where: { status: "BELUM" },
       orderBy: { updated_at: "desc" },
       take: 5,
       include: {

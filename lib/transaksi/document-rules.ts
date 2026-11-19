@@ -1,5 +1,3 @@
-// lib/transaksi/document-rules.ts
-
 import type {
   JenisDokumen,
   MetodeBayar,
@@ -8,6 +6,26 @@ import type {
 } from "@/generated/prisma";
 
 export type DocumentRuleGate = "PENGAJUAN" | "AKAD" | "OPSIONAL";
+export type DocumentTier = "PEMOHON" | "BANK" | "TRANSAKSI";
+
+export function getDocumentTier(jenis: JenisDokumen): DocumentTier {
+  if (
+    jenis === "FORM_APLIKASI_KPR" ||
+    jenis === "FORM_FPPA" ||
+    jenis === "BUKU_TABUNGAN"
+  ) {
+    return "BANK";
+  }
+  if (
+    jenis === "SURAT_PENAWARAN_RUMAH" ||
+    jenis === "SURAT_LUNAS_UANG_MUKA" ||
+    jenis === "BROSUR_SITEPLAN" ||
+    jenis === "SERTIFIKAT_IMB"
+  ) {
+    return "TRANSAKSI";
+  }
+  return "PEMOHON";
+}
 
 export function computeDocumentGate(
   required: boolean,
@@ -24,15 +42,22 @@ export interface DocumentRuleItem {
   required: boolean;
   bisaMenyusul?: boolean;
   gate: DocumentRuleGate;
+  tier: DocumentTier;
   group?: string;
   description?: string;
+  pengajuanId?: number;
+  bankName?: string;
+  uniqueKey?: string;
 }
 
-export type RawDocumentRuleItem = Omit<DocumentRuleItem, "gate">;
+export type RawDocumentRuleItem = Omit<DocumentRuleItem, "gate" | "tier"> & {
+  tier?: DocumentTier;
+};
 
 function attachGate(item: RawDocumentRuleItem): DocumentRuleItem {
   return {
     ...item,
+    tier: item.tier || getDocumentTier(item.key),
     gate: computeDocumentGate(item.required, item.bisaMenyusul),
   };
 }
@@ -222,7 +247,7 @@ export function getRequiredDocuments({
         description: "Surat keterangan belum menikah dari kelurahan/desa",
       };
 
-  // TODO (Business Confirmation): Periksa apakah BUKU_TABUNGAN_BTN dan SURAT_LUNAS_UANG_MUKA juga seharusnya bisaMenyusul untuk TIDAK_TETAP (saat ini hanya FORM_FPPA dan PAS_FOTO yang bisaMenyusul pada TIDAK_TETAP, sedangkan pada TETAP keduanya bisaMenyusul).
+  // TODO (Business Confirmation): Periksa apakah BUKU_TABUNGAN dan SURAT_LUNAS_UANG_MUKA juga seharusnya bisaMenyusul untuk TIDAK_TETAP (saat ini hanya FORM_FPPA dan PAS_FOTO yang bisaMenyusul pada TIDAK_TETAP, sedangkan pada TETAP keduanya bisaMenyusul).
   if (statusPekerjaan === "TIDAK_TETAP") {
     // ========================================================
     // 1. KPR Wiraswasta / Pegawai Tidak Tetap (Tepat 19 Dokumen)
@@ -324,7 +349,7 @@ export function getRequiredDocuments({
       },
       // 14
       {
-        key: "BUKU_TABUNGAN_BTN",
+        key: "BUKU_TABUNGAN",
         label: "Fotokopi buku tabungan BTN",
         required: true,
         group: "Pekerjaan & Keuangan",
@@ -465,7 +490,7 @@ export function getRequiredDocuments({
       },
       // 13
       {
-        key: "BUKU_TABUNGAN_BTN",
+        key: "BUKU_TABUNGAN",
         label: "Fotokopi buku tabungan",
         required: true,
         bisaMenyusul: true,
@@ -553,6 +578,7 @@ export function isDokumenTerverifikasi(
 }
 
 export const isDokumenLengkap = isDokumenTerverifikasi;
+export const isDokumenSudah = isDokumenTerverifikasi;
 
 export interface DocumentGateCount {
   done: number;
@@ -580,7 +606,13 @@ export function summarizeDocuments(
   };
 
   for (const doc of docs) {
-    const isDone = isDokumenTerverifikasi(doc.key, verifiedKeys);
+    const effectiveKey =
+      doc.uniqueKey || (doc.pengajuanId ? `${doc.key}_${doc.pengajuanId}` : doc.key);
+    const isDone =
+      verifiedKeys.includes(effectiveKey) ||
+      isDokumenTerverifikasi(doc.key, verifiedKeys) ||
+      Boolean(doc.uniqueKey && verifiedKeys.includes(doc.uniqueKey));
+
     if (doc.gate === "PENGAJUAN") {
       summary.pengajuan.total++;
       if (isDone) {
@@ -604,4 +636,276 @@ export function summarizeDocuments(
   }
 
   return summary;
+}
+
+export interface DocumentStatusItem {
+  jenis: string;
+  status: string;
+}
+
+export interface DocumentTambahanStatusItem {
+  nama_dokumen: string;
+  status: string;
+}
+
+/**
+ * Evaluates document readiness for preparing/submitting KPR (leaving PEMBERKASAN or executing ajukanKPR).
+ * Strict isolation: Dokumen tier BANK are not expected or checked before bank submission is created.
+ */
+export function evaluateKprPengajuanReadiness({
+  kategori,
+  statusPernikahan,
+  statusPekerjaan,
+  transaksiDokumen = [],
+  pemohonDokumen = [],
+}: {
+  kategori: string;
+  statusPernikahan?: StatusPernikahan | null;
+  statusPekerjaan?: StatusPekerjaan | null;
+  transaksiDokumen?: DocumentStatusItem[];
+  pemohonDokumen?: DocumentStatusItem[];
+}): {
+  isProfileComplete: boolean;
+  profileErrorMessage?: string;
+  isReady: boolean;
+  missingDocs: DocumentRuleItem[];
+  missingApplicantDocs: DocumentRuleItem[];
+  missingTransaksiDocs: DocumentRuleItem[];
+  documents: DocumentRuleItem[];
+  summary: DocumentsSummary;
+} {
+  const evalResult = getRequiredDocuments({
+    metode: "KPR",
+    kategori,
+    statusPernikahan,
+    statusPekerjaan,
+  });
+
+  console.log('iniii evalresultt');
+  console.log(evalResult);
+
+
+
+  if (!evalResult.isProfileComplete) {
+    return {
+      isProfileComplete: false,
+      profileErrorMessage: evalResult.message,
+      isReady: false,
+      missingDocs: [],
+      missingApplicantDocs: [],
+      missingTransaksiDocs: [],
+      documents: [],
+      summary: {
+        pengajuan: { done: 0, total: 0 },
+        akad: { done: 0, total: 0 },
+        opsional: { done: 0, total: 0 },
+        missingForPengajuan: [],
+        missingForAkad: [],
+      },
+    };
+  }
+
+  // Pre-bank submission: Only TRANSAKSI and PEMOHON tier documents apply
+  const docsForPengajuan = evalResult.documents.filter((d) => d.tier !== "BANK");
+
+  // Defensive tier guard: ensure documents match their expected tier
+  const validTrxDocs = (transaksiDokumen || []).filter(
+    (d) => getDocumentTier(d.jenis as JenisDokumen) === "TRANSAKSI"
+  );
+  const validPemohonDocs = (pemohonDokumen || []).filter(
+    (d) => getDocumentTier(d.jenis as JenisDokumen) === "PEMOHON"
+  );
+
+  const verifiedKeys = [
+    ...validTrxDocs.filter((d) => d.status === "SUDAH").map((d) => d.jenis),
+    ...validPemohonDocs.filter((d) => d.status === "SUDAH").map((d) => d.jenis),
+  ];
+
+  const summary = summarizeDocuments(docsForPengajuan, verifiedKeys);
+
+  const missingDocs = summary.missingForPengajuan;
+  const missingApplicantDocs = missingDocs.filter((d) => d.tier === "PEMOHON");
+  const missingTransaksiDocs = missingDocs.filter((d) => d.tier === "TRANSAKSI");
+
+  return {
+    isProfileComplete: true,
+    isReady: missingDocs.length === 0,
+    missingDocs,
+    missingApplicantDocs,
+    missingTransaksiDocs,
+    documents: docsForPengajuan,
+    summary,
+  };
+}
+
+/**
+ * Evaluates document readiness for transitioning to AKAD for a specific bank submission.
+ * Validates shared TRANSAKSI documents, applicant PEMOHON documents, and submission BANK documents.
+ */
+export function evaluateKprAkadReadiness({
+  kategori,
+  statusPernikahan,
+  statusPekerjaan,
+  transaksiDokumen = [],
+  pemohonDokumen = [],
+  bankDokumen = [],
+  bankDokumenTambahan = [],
+  pengajuanId,
+}: {
+  kategori: string;
+  statusPernikahan?: StatusPernikahan | null;
+  statusPekerjaan?: StatusPekerjaan | null;
+  transaksiDokumen?: DocumentStatusItem[];
+  pemohonDokumen?: DocumentStatusItem[];
+  bankDokumen?: DocumentStatusItem[];
+  bankDokumenTambahan?: DocumentTambahanStatusItem[];
+  pengajuanId?: number;
+}): {
+  isProfileComplete: boolean;
+  profileErrorMessage?: string;
+  isReady: boolean;
+  missingDocs: DocumentRuleItem[];
+  missingLabels: string[];
+  documents: DocumentRuleItem[];
+  summary: DocumentsSummary;
+} {
+  const evalResult = getRequiredDocuments({
+    metode: "KPR",
+    kategori,
+    statusPernikahan,
+    statusPekerjaan,
+  });
+
+  if (!evalResult.isProfileComplete) {
+    return {
+      isProfileComplete: false,
+      profileErrorMessage: evalResult.message,
+      isReady: false,
+      missingDocs: [],
+      missingLabels: [evalResult.message],
+      documents: [],
+      summary: {
+        pengajuan: { done: 0, total: 0 },
+        akad: { done: 0, total: 0 },
+        opsional: { done: 0, total: 0 },
+        missingForPengajuan: [],
+        missingForAkad: [],
+      },
+    };
+  }
+
+  // Scoped documents with pengajuanId for bank docs
+  const scopedDocs: DocumentRuleItem[] = evalResult.documents.map((d) => {
+    if (d.tier === "BANK" && pengajuanId) {
+      return {
+        ...d,
+        pengajuanId,
+        uniqueKey: `${d.key}_${pengajuanId}`,
+      };
+    }
+    return d;
+  });
+
+  // Defensive tier guard: ensure documents match their expected tier
+  const validTrxDocs = (transaksiDokumen || []).filter(
+    (d) => getDocumentTier(d.jenis as JenisDokumen) === "TRANSAKSI"
+  );
+  const validPemohonDocs = (pemohonDokumen || []).filter(
+    (d) => getDocumentTier(d.jenis as JenisDokumen) === "PEMOHON"
+  );
+  const validBankDocs = (bankDokumen || []).filter(
+    (d) => getDocumentTier(d.jenis as JenisDokumen) === "BANK"
+  );
+
+  const verifiedKeys = [
+    ...validTrxDocs.filter((d) => d.status === "SUDAH").map((d) => d.jenis),
+    ...validPemohonDocs.filter((d) => d.status === "SUDAH").map((d) => d.jenis),
+    ...validBankDocs.filter((d) => d.status === "SUDAH").flatMap((d) => [
+      d.jenis,
+      pengajuanId ? `${d.jenis}_${pengajuanId}` : d.jenis,
+    ]),
+  ];
+
+  const summary = summarizeDocuments(scopedDocs, verifiedKeys);
+
+  const missingDocs = [
+    ...summary.missingForPengajuan,
+    ...summary.missingForAkad,
+  ];
+
+  const missingLabels = missingDocs.map((d) => d.label);
+
+  // Check additional documents
+  const missingTambahan = bankDokumenTambahan.filter((d) => d.status !== "SUDAH");
+  for (const t of missingTambahan) {
+    missingLabels.push(`Dokumen Tambahan: ${t.nama_dokumen}`);
+  }
+
+  return {
+    isProfileComplete: true,
+    isReady: missingDocs.length === 0 && missingTambahan.length === 0,
+    missingDocs,
+    missingLabels,
+    documents: scopedDocs,
+    summary,
+  };
+}
+
+/**
+ * Evaluates document readiness for cash transactions (CASH_KERAS or CASH_TEMPO).
+ */
+export function evaluateCashDocumentReadiness({
+  metode,
+  kategori,
+  statusPernikahan,
+  transaksiDokumen = [],
+  pemohonDokumen = [],
+  gate = "PENGAJUAN",
+}: {
+  metode: MetodeBayar;
+  kategori: string;
+  statusPernikahan?: StatusPernikahan | null;
+  transaksiDokumen?: DocumentStatusItem[];
+  pemohonDokumen?: DocumentStatusItem[];
+  gate?: "PENGAJUAN" | "ALL";
+}): {
+  isProfileComplete: boolean;
+  isReady: boolean;
+  missingDocs: DocumentRuleItem[];
+  documents: DocumentRuleItem[];
+  summary: DocumentsSummary;
+} {
+  const evalResult = getRequiredDocuments({
+    metode,
+    kategori,
+    statusPernikahan,
+  });
+
+  // Defensive tier guard: Cash only evaluates TRANSAKSI and PEMOHON tier documents
+  const validTrxDocs = (transaksiDokumen || []).filter(
+    (d) => getDocumentTier(d.jenis as JenisDokumen) === "TRANSAKSI"
+  );
+  const validPemohonDocs = (pemohonDokumen || []).filter(
+    (d) => getDocumentTier(d.jenis as JenisDokumen) === "PEMOHON"
+  );
+
+  const verifiedKeys = [
+    ...validTrxDocs.filter((d) => d.status === "SUDAH").map((d) => d.jenis),
+    ...validPemohonDocs.filter((d) => d.status === "SUDAH").map((d) => d.jenis),
+  ];
+
+  const summary = summarizeDocuments(evalResult.documents, verifiedKeys);
+
+  const missingDocs =
+    gate === "PENGAJUAN"
+      ? summary.missingForPengajuan
+      : [...summary.missingForPengajuan, ...summary.missingForAkad];
+
+  return {
+    isProfileComplete: true,
+    isReady: missingDocs.length === 0,
+    missingDocs,
+    documents: evalResult.documents,
+    summary,
+  };
 }

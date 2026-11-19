@@ -1,7 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { User, Home, Phone, ChevronDown, MessageCircle } from "lucide-react";
+import { User, Home, Phone, ChevronDown, MessageCircle, ArrowLeftRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { GantiUnitSheet } from "@/components/transaksi/panel/ganti-unit-sheet";
+import { SwapUnitSheet } from "@/components/transaksi/panel/swap-unit-sheet";
 import { formatDateOnly } from "@/lib/date/wib";
 
 export interface TransactionCustomerInfo {
@@ -26,16 +29,28 @@ export interface TransactionUnitInfo {
 export interface TransactionCustomerUnitAccordionsProps {
   customer: TransactionCustomerInfo;
   unit: TransactionUnitInfo;
+  transaksiId?: number;
+  unitId?: number;
+  canEdit?: boolean;
+  hasSp3k?: boolean;
+  hasActiveSpr?: boolean;
 }
 
 export function TransactionCustomerUnitAccordions({
   customer,
   unit,
+  transaksiId,
+  unitId,
+  canEdit = false,
+  hasSp3k = false,
+  hasActiveSpr = false,
 }: TransactionCustomerUnitAccordionsProps) {
   // Desktop (>= 768px): default open; Mobile (< 768px): default closed
   const [isCustomerOpen, setIsCustomerOpen] = useState(false);
   const [isUnitOpen, setIsUnitOpen] = useState(false);
   const [hasMounted, setHasMounted] = useState(false);
+  const [isGantiUnitOpen, setIsGantiUnitOpen] = useState(false);
+  const [isSwapUnitOpen, setIsSwapUnitOpen] = useState(false);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(min-width: 768px)");
@@ -251,10 +266,74 @@ export function TransactionCustomerUnitAccordions({
                   </span>
                 </div>
               </div>
+
+              {canEdit && transaksiId && unitId && (
+                <div className="pt-3 border-t border-mist/80 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsGantiUnitOpen(true)}
+                    className="h-7 text-xs text-carbon-ink border-mist hover:bg-bone"
+                  >
+                    <Home className="w-3.5 h-3.5 mr-1.5 text-deep-teal" />
+                    Ganti Unit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsSwapUnitOpen(true)}
+                    className="h-7 text-xs text-carbon-ink border-mist hover:bg-bone"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5 mr-1.5 text-indigo-600" />
+                    Swap Unit
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         </div>
       </div>
+
+      {transaksiId && unitId && (
+        <>
+          <GantiUnitSheet
+            isOpen={isGantiUnitOpen}
+            onOpenChange={setIsGantiUnitOpen}
+            transaksiId={transaksiId}
+            currentUnit={{
+              id: unitId,
+              blok: unit.blok,
+              tipe: {
+                nama: unit.tipe.nama_tipe,
+                kategori: unit.tipe.kategori,
+              },
+            }}
+            hasSp3k={hasSp3k}
+            hasActiveSpr={hasActiveSpr}
+          />
+
+          <SwapUnitSheet
+            isOpen={isSwapUnitOpen}
+            onOpenChange={setIsSwapUnitOpen}
+            currentTransaksi={{
+              id: transaksiId,
+              customerName: customer.nama_ktp,
+              unit: {
+                id: unitId,
+                blok: unit.blok,
+                tipe: {
+                  nama: unit.tipe.nama_tipe,
+                  kategori: unit.tipe.kategori,
+                },
+              },
+            }}
+            hasSp3k={hasSp3k}
+            hasActiveSpr={hasActiveSpr}
+          />
+        </>
+      )}
     </div>
   );
 }

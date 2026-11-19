@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
-  allowedDevOrigins: ['retiree-urethane-dexterity.ngrok-free.dev'],
+  allowedDevOrigins: ['retiree-urethane-dexterity.ngrok-free.dev', '192.168.1.7'],
   turbopack: {
     rules: {
       "*.css": {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { UserCheck, Loader2 } from "lucide-react";
@@ -20,6 +20,8 @@ export interface ProfileSheetProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   transaksiId: number;
+  pemohonId?: number;
+  pemohonNama?: string;
   initialStatusPernikahan?: StatusPernikahan | null;
   initialStatusPekerjaan?: StatusPekerjaan | null;
   canEdit?: boolean;
@@ -30,6 +32,8 @@ export function ProfileSheet({
   isOpen,
   onOpenChange,
   transaksiId,
+  pemohonId,
+  pemohonNama,
   initialStatusPernikahan,
   initialStatusPekerjaan,
   canEdit = true,
@@ -45,6 +49,11 @@ export function ProfileSheet({
     initialStatusPekerjaan || ""
   );
 
+  useEffect(() => {
+    setStatusPernikahan(initialStatusPernikahan || "");
+    setStatusPekerjaan(initialStatusPekerjaan || "");
+  }, [isOpen, pemohonId, initialStatusPernikahan, initialStatusPekerjaan]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit || isReadOnly) return;
@@ -52,6 +61,7 @@ export function ProfileSheet({
     startTransition(async () => {
       const res = await updateProfilPemberkasan({
         transaksiId,
+        pemohonId: pemohonId ?? undefined,
         statusPernikahan: statusPernikahan ? statusPernikahan : null,
         statusPekerjaan: statusPekerjaan ? statusPekerjaan : null,
       });
@@ -75,10 +85,13 @@ export function ProfileSheet({
               <UserCheck className="w-4 h-4" />
             </div>
             <div>
-              <SheetTitle>Profil Pemberkasan Konsumen</SheetTitle>
+              <SheetTitle>
+                Profil Pemberkasan {pemohonNama ? `— ${pemohonNama}` : "Konsumen"}
+              </SheetTitle>
               <SheetDescription>
-                Tentukan status pernikahan dan pekerjaan konsumen untuk memvalidasi
-                daftar berkas yang dipersyaratkan.
+                Tentukan status pernikahan dan pekerjaan{" "}
+                {pemohonNama ? `pemohon (${pemohonNama})` : "konsumen"} untuk
+                memvalidasi daftar berkas yang dipersyaratkan.
               </SheetDescription>
             </div>
           </div>

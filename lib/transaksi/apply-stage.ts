@@ -7,6 +7,7 @@ import {
   ItemBAST,
   StatusBAST,
   JenisDokumen,
+  JenisAkad,
 } from "@/generated/prisma";
 import {
   MAKRO_OF,
@@ -21,6 +22,9 @@ import {
 import {
   getRequiredDocuments,
   summarizeDocuments,
+  evaluateKprPengajuanReadiness,
+  evaluateKprAkadReadiness,
+  evaluateCashDocumentReadiness,
 } from "@/lib/transaksi/document-rules";
 import { logActivity } from "@/lib/activity/log";
 import { ActivityAction } from "@/lib/activity/actions";
@@ -34,6 +38,7 @@ export interface ApplyStageParams {
   userRole?: string;
   catatanAdmin?: string | null;
   namaNotaris?: string | null;
+  jenisAkad?: "AJB" | "PPJB" | null;
   tglAkad?: string | null;
   tglBast?: string | null;
   lunasAt?: string | null;
@@ -54,6 +59,7 @@ export async function applyStage(params: ApplyStageParams) {
     userRole,
     catatanAdmin,
     namaNotaris,
+    jenisAkad,
     tglAkad,
     tglBast,
     lunasAt,
@@ -65,7 +71,7 @@ export async function applyStage(params: ApplyStageParams) {
   } = params;
 
   return await prisma.$transaction(async (tx) => {
-    // 1. Fetch current transaction with relations
+    // 1. Fetch current transaction with all related models
     const existingTrx = await tx.transaksi.findUnique({
       where: { id: transaksiId },
       include: {
@@ -79,10 +85,20 @@ export async function applyStage(params: ApplyStageParams) {
         },
         pengajuan_kpr: {
           orderBy: { nomor_pengajuan: "desc" },
-          include: { bank: true },
+          include: {
+            bank: true,
+            pemohon_transaksi: {
+              include: { dokumen_pemohon: true },
+            },
+            dokumen: true,
+            dokumen_tambahan: true,
+          },
         },
         checklist_bast: true,
         dokumen: true,
+        pemohon_transaksi: {
+          include: { dokumen_pemohon: true },
+        },
       },
     });
 
@@ -90,11 +106,16 @@ export async function applyStage(params: ApplyStageParams) {
       throw new Error("Transaksi tidak ditemukan.");
     }
 
+    const primaryPemohon =
+      existingTrx.pemohon_transaksi.find((p) => p.is_primary && p.status === "AKTIF") ??
+      existingTrx.pemohon_transaksi[0] ??
+      null;
+
     const actorUser = actorId
       ? await tx.user.findUnique({
-          where: { id: actorId },
-          select: { id: true, nama: true },
-        })
+        where: { id: actorId },
+        select: { id: true, nama: true },
+      })
       : null;
 
     // 2. Concurrency check against current DB state
@@ -155,22 +176,31 @@ export async function applyStage(params: ApplyStageParams) {
       }
     }
 
-    // 6. Handle document verification sync (if passed)
-    const verifiedDocKeys = new Set(
-      existingTrx.dokumen
-        .filter((d) => d.status === "LENGKAP")
-        .map((d) => d.jenis)
-    );
+    // 6. Handle document checklist synchronization (if passed)
+    const verifiedDocKeys = new Set<string>();
+
+    // Load existing completed docs from transaction and primary applicant
+    existingTrx.dokumen
+      .filter((d) => d.status === "SUDAH")
+      .forEach((d) => verifiedDocKeys.add(d.jenis));
+
+    if (primaryPemohon) {
+      primaryPemohon.dokumen_pemohon
+        .filter((d) => d.status === "SUDAH")
+        .forEach((d) => verifiedDocKeys.add(d.jenis));
+    }
 
     if (documents !== undefined && documents !== null) {
       const submittedDocKeys = new Set(documents);
-      const allowedDocTypes: JenisDokumen[] = [
+      const allDocTypes: JenisDokumen[] = [
         "KTP_SUAMI_ISTRI",
         "KTP_PEMOHON",
         "KTP_PASANGAN",
         "KARTU_KELUARGA",
         "NPWP",
         "BUKU_NIKAH",
+        "SURAT_PERNYATAAN_BELUM_MENIKAH",
+        "AKTA_CERAI",
         "SLIP_GAJI",
         "SURAT_KET_KERJA",
         "REKENING_KORAN",
@@ -178,101 +208,156 @@ export async function applyStage(params: ApplyStageParams) {
         "SKU_WIRAUSAHA",
         "LAPORAN_KEUANGAN",
         "LEGALITAS_LAINNYA",
+        "PAS_FOTO",
+        "FOTO_TEMPAT_USAHA",
+        "DENAH_LOKASI_USAHA",
+        "FOTO_LOKASI_KERJA",
+        "DENAH_LOKASI_KERJA",
+        "REKENING_KORAN_USAHA_6BLN",
+        "SPT_TAHUNAN",
+        "SURAT_PENAWARAN_RUMAH",
+        "SURAT_LUNAS_UANG_MUKA",
+        "BROSUR_SITEPLAN",
+        "SERTIFIKAT_IMB",
       ];
 
-      for (const docKey of allowedDocTypes) {
+      for (const docKey of allDocTypes) {
         const isChecked = submittedDocKeys.has(docKey);
-        const existingDoc = existingTrx.dokumen.find((d) => d.jenis === docKey);
 
         if (isChecked) {
           verifiedDocKeys.add(docKey);
-          if (!existingDoc || existingDoc.status !== "LENGKAP") {
-            await tx.dokumenTransaksi.upsert({
-              where: {
-                transaksi_id_jenis: {
-                  transaksi_id: existingTrx.id,
-                  jenis: docKey,
-                },
+        } else {
+          verifiedDocKeys.delete(docKey);
+        }
+
+        // Applicant tier documents belong to primaryPemohon
+        const isApplicantDoc = [
+          "KTP_SUAMI_ISTRI",
+          "KTP_PEMOHON",
+          "KTP_PASANGAN",
+          "KARTU_KELUARGA",
+          "NPWP",
+          "BUKU_NIKAH",
+          "SURAT_PERNYATAAN_BELUM_MENIKAH",
+          "AKTA_CERAI",
+          "SLIP_GAJI",
+          "SURAT_KET_KERJA",
+          "REKENING_KORAN",
+          "SURAT_KET_BELUM_PUNYA_RUMAH",
+          "SKU_WIRAUSAHA",
+          "LAPORAN_KEUANGAN",
+          "LEGALITAS_LAINNYA",
+          "PAS_FOTO",
+          "FOTO_TEMPAT_USAHA",
+          "DENAH_LOKASI_USAHA",
+          "FOTO_LOKASI_KERJA",
+          "DENAH_LOKASI_KERJA",
+          "REKENING_KORAN_USAHA_6BLN",
+          "SPT_TAHUNAN",
+        ].includes(docKey);
+
+        if (isApplicantDoc && primaryPemohon) {
+          await tx.dokumenPemohon.upsert({
+            where: {
+              pemohon_transaksi_id_jenis: {
+                pemohon_transaksi_id: primaryPemohon.id,
+                jenis: docKey,
               },
-              create: {
+            },
+            create: {
+              pemohon_transaksi_id: primaryPemohon.id,
+              jenis: docKey,
+              status: isChecked ? "SUDAH" : "BELUM",
+              diterima_at: isChecked ? todayDateOnlyUTC() : null,
+            },
+            update: {
+              status: isChecked ? "SUDAH" : "BELUM",
+              diterima_at: isChecked ? todayDateOnlyUTC() : null,
+            },
+          });
+        } else if (!isApplicantDoc) {
+          await tx.dokumenTransaksi.upsert({
+            where: {
+              transaksi_id_jenis: {
                 transaksi_id: existingTrx.id,
                 jenis: docKey,
-                status: "LENGKAP",
               },
-              update: {
-                status: "LENGKAP",
-              },
-            });
-          }
-        } else if (existingDoc && existingDoc.status === "LENGKAP") {
-          verifiedDocKeys.delete(docKey);
-          await tx.dokumenTransaksi.update({
-            where: { id: existingDoc.id },
-            data: { status: "BELUM_LENGKAP" },
+            },
+            create: {
+              transaksi_id: existingTrx.id,
+              jenis: docKey,
+              status: isChecked ? "SUDAH" : "BELUM",
+              diterima_at: isChecked ? todayDateOnlyUTC() : null,
+            },
+            update: {
+              status: isChecked ? "SUDAH" : "BELUM",
+              diterima_at: isChecked ? todayDateOnlyUTC() : null,
+            },
           });
         }
       }
     }
 
     // 7. Gate checks when advancing
-    // A. Documentation Gate (Leaving index 0 - Pemberkasan)
+    // A. Documentation Gate (Leaving PEMBERKASAN)
     if (isAdvancing && currentIndex === 0 && targetIndex > 0) {
-      const docEvaluation = getRequiredDocuments({
-        metode: existingTrx.metode_bayar,
-        kategori: existingTrx.unit.tipe.kategori,
-        statusPernikahan: existingTrx.customer.status_pernikahan,
-        statusPekerjaan: existingTrx.customer.status_pekerjaan,
-      });
+      if (existingTrx.metode_bayar === "KPR") {
+        if (!primaryPemohon) {
+          throw new Error("Pemberkasan KPR memerlukan minimal 1 pemohon utama berstatus AKTIF.");
+        }
 
-      if (!docEvaluation.isProfileComplete) {
-        throw new Error(`Pemberkasan belum lengkap: ${docEvaluation.message}`);
-      }
+        const readiness = evaluateKprPengajuanReadiness({
+          kategori: existingTrx.unit.tipe.kategori,
+          statusPernikahan: primaryPemohon.status_pernikahan,
+          statusPekerjaan: primaryPemohon.status_pekerjaan,
+          transaksiDokumen: existingTrx.dokumen,
+          pemohonDokumen: primaryPemohon.dokumen_pemohon,
+        });
 
-      const summary = summarizeDocuments(
-        docEvaluation.documents,
-        Array.from(verifiedDocKeys)
-      );
+        if (!readiness.isProfileComplete) {
+          throw new Error(`Pemberkasan belum lengkap: ${readiness.profileErrorMessage}`);
+        }
 
-      if (summary.missingForPengajuan.length > 0) {
-        const missingLabels = summary.missingForPengajuan
-          .map((d) => d.label)
-          .join(", ");
-        throw new Error(
-          `Dokumen pemberkasan belum lengkap: Dokumen [${missingLabels}] wajib diverifikasi sebelum dapat melanjutkan tahap transaksi.`
-        );
+        if (!readiness.isReady) {
+          const missingLabels = readiness.missingDocs.map((d) => d.label).join(", ");
+          throw new Error(
+            `Dokumen pemberkasan belum lengkap: Dokumen [${missingLabels}] wajib ditandai SUDAH sebelum dapat melanjutkan tahap transaksi.`
+          );
+        }
+      } else {
+        const readiness = evaluateCashDocumentReadiness({
+          metode: existingTrx.metode_bayar,
+          kategori: existingTrx.unit.tipe.kategori,
+          statusPernikahan: primaryPemohon?.status_pernikahan,
+          transaksiDokumen: existingTrx.dokumen,
+          pemohonDokumen: primaryPemohon?.dokumen_pemohon ?? [],
+          gate: "PENGAJUAN",
+        });
+
+        if (!readiness.isReady) {
+          const missingLabels = readiness.missingDocs.map((d) => d.label).join(", ");
+          throw new Error(
+            `Dokumen pemberkasan belum lengkap: Dokumen [${missingLabels}] wajib ditandai SUDAH sebelum dapat melanjutkan tahap transaksi.`
+          );
+        }
       }
     }
 
-    // A2. Documentation Gate before Akad (AKAD_KREDIT / AJB)
-    const isTargetAkad = toDetail === "AKAD_KREDIT" || toDetail === "AJB";
-    if (isAdvancing && isTargetAkad && !isRegression) {
-      const docEvaluation = getRequiredDocuments({
+    // A2. Documentation Gate before AKAD for Cash
+    if (existingTrx.metode_bayar !== "KPR" && toDetail === "AKAD" && isAdvancing && !isRegression) {
+      const cashAkadEval = evaluateCashDocumentReadiness({
         metode: existingTrx.metode_bayar,
         kategori: existingTrx.unit.tipe.kategori,
-        statusPernikahan: existingTrx.customer.status_pernikahan,
-        statusPekerjaan: existingTrx.customer.status_pekerjaan,
+        statusPernikahan: primaryPemohon?.status_pernikahan,
+        transaksiDokumen: existingTrx.dokumen,
+        pemohonDokumen: primaryPemohon?.dokumen_pemohon ?? [],
+        gate: "ALL",
       });
 
-      if (!docEvaluation.isProfileComplete) {
-        throw new Error(`Pemberkasan belum lengkap: ${docEvaluation.message}`);
-      }
-
-      const summary = summarizeDocuments(
-        docEvaluation.documents,
-        Array.from(verifiedDocKeys)
-      );
-
-      if (
-        summary.missingForPengajuan.length > 0 ||
-        summary.missingForAkad.length > 0
-      ) {
-        const allMissing = [
-          ...summary.missingForPengajuan,
-          ...summary.missingForAkad,
-        ];
-        const missingLabels = allMissing.map((d) => d.label).join(", ");
+      if (!cashAkadEval.isReady) {
+        const missingLabels = cashAkadEval.missingDocs.map((d) => d.label).join(", ");
         throw new Error(
-          `Akad belum dapat diproses: Dokumen persyaratan [${missingLabels}] wajib diverifikasi lengkap sebelum Akad.`
+          `Akad belum dapat diproses: Dokumen persyaratan [${missingLabels}] wajib lengkap sebelum Akad.`
         );
       }
     }
@@ -280,14 +365,14 @@ export async function applyStage(params: ApplyStageParams) {
     // B. KPR Gates
     let chosenPengajuanId = existingTrx.pengajuan_kpr_terpilih_id;
     if (existingTrx.metode_bayar === "KPR") {
-      if (toDetail === "AKAD_KREDIT") {
+      if (toDetail === "AKAD") {
         const sp3kApps = existingTrx.pengajuan_kpr.filter(
           (p) => p.status === "SP3K"
         );
 
         if (sp3kApps.length === 0 && !isSameStage) {
           throw new Error(
-            "Akad Kredit KPR belum dapat diproses: Memerlukan minimal satu Pengajuan KPR yang telah berstatus SP3K Terbit dari Bank."
+            "Akad KPR belum dapat diproses: Memerlukan minimal satu Pengajuan KPR yang telah berstatus SP3K dari Bank."
           );
         }
 
@@ -298,7 +383,7 @@ export async function applyStage(params: ApplyStageParams) {
             pengajuanTerpilihId || existingTrx.pengajuan_kpr_terpilih_id;
           if (!selectedId || !sp3kApps.some((p) => p.id === selectedId)) {
             throw new Error(
-              "Terdapat lebih dari satu SP3K yang terbit. Silakan pilih bank pembiaya sebelum melanjutkan ke Akad Kredit."
+              "Terdapat lebih dari satu SP3K yang terbit. Silakan pilih bank pembiaya sebelum melanjutkan ke Akad."
             );
           }
           chosenPengajuanId = selectedId;
@@ -310,20 +395,66 @@ export async function applyStage(params: ApplyStageParams) {
           );
           if (!chosenApp || chosenApp.status !== "SP3K") {
             throw new Error(
-              "Akad Kredit KPR belum dapat diproses: Bank pembiaya yang dipilih harus berstatus SP3K Terbit dari Bank."
+              "Akad KPR belum dapat diproses: Bank pembiaya yang dipilih harus berstatus SP3K dari Bank."
             );
+          }
+
+          // Verifikasi status pemohon terkait pengajuan terpilih
+          if (chosenApp.pemohon_transaksi.status !== "AKTIF") {
+            throw new Error(
+              "Akad KPR belum dapat diproses: Pemohon pada pengajuan bank terpilih wajib berstatus AKTIF."
+            );
+          }
+
+          // Validasi dokumentasi lengkap untuk pengajuan terpilih sebelum AKAD
+          if (isAdvancing && !isRegression) {
+            const chosenApplicant = chosenApp.pemohon_transaksi;
+            const akadDocEval = evaluateKprAkadReadiness({
+              kategori: existingTrx.unit.tipe.kategori,
+              statusPernikahan: chosenApplicant.status_pernikahan,
+              statusPekerjaan: chosenApplicant.status_pekerjaan,
+              transaksiDokumen: existingTrx.dokumen,
+              pemohonDokumen: chosenApplicant.dokumen_pemohon,
+              bankDokumen: chosenApp.dokumen,
+              bankDokumenTambahan: chosenApp.dokumen_tambahan,
+              pengajuanId: chosenApp.id,
+            });
+
+            if (!akadDocEval.isProfileComplete) {
+              throw new Error(`Pemberkasan belum lengkap: ${akadDocEval.profileErrorMessage}`);
+            }
+
+            if (!akadDocEval.isReady) {
+              throw new Error(
+                `Akad belum dapat diproses: Dokumen persyaratan [${akadDocEval.missingLabels.join(", ")}] wajib lengkap sebelum Akad.`
+              );
+            }
           }
         }
 
+        // Cek Pembayaran DP Gate untuk KPR
+        const dpPaid = existingTrx.pembayaran
+          .filter((p) => p.jenis_pembayaran === "DP" || p.jenis_pembayaran === "ITJ")
+          .reduce((sum, p) => sum + Number(p.nominal), 0);
+        const targetDp = Number(existingTrx.target_dp);
+
+        if (dpPaid < targetDp) {
+          throw new Error(
+            `Akad KPR belum dapat diproses: Pembayaran uang muka yang masuk (Rp ${dpPaid.toLocaleString(
+              "id-ID"
+            )}) belum memenuhi target DP (Rp ${targetDp.toLocaleString("id-ID")}).`
+          );
+        }
+
         if (!tglAkad?.trim() && !existingTrx.tgl_akad) {
-          throw new Error("Tanggal Akad Kredit wajib diisi.");
+          throw new Error("Tanggal pelaksanaan Akad wajib diisi.");
         }
 
         if (!namaNotaris?.trim() && !existingTrx.nama_notaris) {
           throw new Error("Nama Notaris/PPAT rekanan bank wajib diisi.");
         }
 
-        // Cancel other active pengajuan when advancing to AKAD_KREDIT
+        // Batalkan seluruh pengajuan bank aktif lainnya secara atomik (active_bank_id = null)
         if (chosenPengajuanId && !isSameStage) {
           const othersToCancel = existingTrx.pengajuan_kpr.filter(
             (p) =>
@@ -337,6 +468,7 @@ export async function applyStage(params: ApplyStageParams) {
               where: { id: other.id },
               data: {
                 status: "DIBATALKAN",
+                active_bank_id: null,
                 catatan: "Tidak dipilih sebagai bank pembiaya",
                 tanggal_keputusan: new Date(),
               },
@@ -389,16 +521,16 @@ export async function applyStage(params: ApplyStageParams) {
     );
     const hargaDeal = Number(existingTrx.harga_deal);
 
-    if (toDetail === "PEMBAYARAN_DP" && existingTrx.metode_bayar === "CASH_TEMPO") {
-      const dpPaid = existingTrx.pembayaran
-        .filter((p) => p.jenis_pembayaran === "DP" || p.jenis_pembayaran === "ITJ")
+    if (toDetail === "PEMBAYARAN_BERTAHAP" && existingTrx.metode_bayar === "CASH_TEMPO") {
+      const itjPaid = existingTrx.pembayaran
+        .filter((p) => p.jenis_pembayaran === "ITJ")
         .reduce((sum, p) => sum + Number(p.nominal), 0);
-      const targetDp = Number(existingTrx.target_dp);
-      if (dpPaid < targetDp) {
+      const targetItj = Number(existingTrx.target_itj);
+      if (itjPaid < targetItj) {
         throw new Error(
-          `Tahap Pembayaran DP belum tercapai: Pembayaran DP yang masuk (Rp ${dpPaid.toLocaleString(
+          `Tahap Pembayaran Bertahap belum dapat dimulai: Pembayaran ITJ (Rp ${itjPaid.toLocaleString(
             "id-ID"
-          )}) belum memenuhi target DP (Rp ${targetDp.toLocaleString("id-ID")}).`
+          )}) belum memenuhi target ITJ (Rp ${targetItj.toLocaleString("id-ID")}).`
         );
       }
     }
@@ -416,7 +548,7 @@ export async function applyStage(params: ApplyStageParams) {
       }
     }
 
-    if (toDetail === "AJB") {
+    if (toDetail === "AKAD" && existingTrx.metode_bayar !== "KPR") {
       if (totalPaid < hargaDeal) {
         throw new Error(
           `Akad (Cash) belum dapat diproses: Pembayaran belum lunas 100%. Sisa tagihan: Rp ${(
@@ -426,7 +558,7 @@ export async function applyStage(params: ApplyStageParams) {
       }
 
       if (!tglAkad?.trim() && !existingTrx.tgl_akad) {
-        throw new Error("Tanggal Akad wajib diisi.");
+        throw new Error("Tanggal pelaksanaan Akad wajib diisi.");
       }
 
       if (!namaNotaris?.trim() && !existingTrx.nama_notaris) {
@@ -468,35 +600,35 @@ export async function applyStage(params: ApplyStageParams) {
     const todayStr = todayWIB();
     const closingStr = toWibDay(existingTrx.closing_at);
 
-    if (tglAkad?.trim()) {
-      const akadStr = tglAkad.trim();
-      if (akadStr > todayStr) {
-        throw new Error("Tanggal pelaksanaan Akad/AJB tidak boleh di masa depan.");
-      }
-      if (closingStr && akadStr < closingStr) {
-        throw new Error(
-          `Tanggal Akad/AJB (${akadStr}) tidak boleh mendahului tanggal closing ITJ (${closingStr}).`
-        );
-      }
-    }
+    // if (tglAkad?.trim()) {
+    //   const akadStr = tglAkad.trim();
+    //   if (akadStr > todayStr) {
+    //     throw new Error("Tanggal pelaksanaan Akad tidak boleh di masa depan.");
+    //   }
+    //   if (closingStr && akadStr < closingStr) {
+    //     throw new Error(
+    //       `Tanggal Akad (${akadStr}) tidak boleh mendahului tanggal closing ITJ (${closingStr}).`
+    //     );
+    //   }
+    // }
 
-    if (tglBast?.trim()) {
-      const bastStr = tglBast.trim();
-      if (bastStr > todayStr) {
-        throw new Error("Tanggal pelaksanaan BAST tidak boleh di masa depan.");
-      }
-      const effectiveAkad = tglAkad?.trim() || toWibDay(existingTrx.tgl_akad);
-      if (effectiveAkad && bastStr < effectiveAkad) {
-        throw new Error(
-          `Tanggal BAST (${bastStr}) tidak boleh mendahului tanggal Akad/AJB (${effectiveAkad}).`
-        );
-      }
-      if (closingStr && bastStr < closingStr) {
-        throw new Error(
-          `Tanggal BAST (${bastStr}) tidak boleh mendahului tanggal closing ITJ (${closingStr}).`
-        );
-      }
-    }
+    // if (tglBast?.trim()) {
+    //   const bastStr = tglBast.trim();
+    //   if (bastStr > todayStr) {
+    //     throw new Error("Tanggal pelaksanaan BAST tidak boleh di masa depan.");
+    //   }
+    //   const effectiveAkad = tglAkad?.trim() || toWibDay(existingTrx.tgl_akad);
+    //   if (effectiveAkad && bastStr < effectiveAkad) {
+    //     throw new Error(
+    //       `Tanggal BAST (${bastStr}) tidak boleh mendahului tanggal Akad (${effectiveAkad}).`
+    //     );
+    //   }
+    //   if (closingStr && bastStr < closingStr) {
+    //     throw new Error(
+    //       `Tanggal BAST (${bastStr}) tidak boleh mendahului tanggal closing ITJ (${closingStr}).`
+    //     );
+    //   }
+    // }
 
     if (lunasAt?.trim()) {
       const lunasStr = lunasAt.trim();
@@ -512,6 +644,10 @@ export async function applyStage(params: ApplyStageParams) {
 
     if (namaNotaris !== undefined) {
       updateData.nama_notaris = namaNotaris?.trim() || null;
+    }
+
+    if (jenisAkad !== undefined) {
+      updateData.jenis_akad = (jenisAkad as JenisAkad) ?? null;
     }
 
     if (catatanAdmin !== undefined) {
@@ -531,14 +667,20 @@ export async function applyStage(params: ApplyStageParams) {
     }
 
     // Set actual milestone dates when entering corresponding stages
-    if (toDetail === "AKAD_KREDIT" || toDetail === "AJB") {
+    if (toDetail === "AKAD") {
       const actualAkad = tglAkad?.trim()
         ? parseDateOnlyUTC(tglAkad)
         : existingTrx.tgl_akad || todayDateOnlyUTC();
       updateData.tgl_akad = actualAkad;
-      updateData.pengajuan_kpr_terpilih = chosenPengajuanId
-        ? { connect: { id: chosenPengajuanId } }
-        : undefined;
+      if (existingTrx.metode_bayar === "KPR") {
+        updateData.pengajuan_kpr_terpilih = chosenPengajuanId
+          ? { connect: { id: chosenPengajuanId } }
+          : undefined;
+      }
+      // If jenis_akad not set yet, default to AJB for Cash, or PPJB for KPR if unspecified
+      if (!updateData.jenis_akad && !existingTrx.jenis_akad) {
+        updateData.jenis_akad = existingTrx.metode_bayar === "KPR" ? "PPJB" : "AJB";
+      }
     }
 
     if (toDetail === "PELUNASAN") {
@@ -560,21 +702,11 @@ export async function applyStage(params: ApplyStageParams) {
       if (toDetail !== "BAST") {
         updateData.tgl_bast = null;
       }
-      if (
-        toDetail !== "AKAD_KREDIT" &&
-        toDetail !== "AJB" &&
-        toDetail !== "BAST"
-      ) {
+      if (toDetail !== "AKAD" && toDetail !== "BAST") {
         updateData.tgl_akad = null;
         updateData.pengajuan_kpr_terpilih = { disconnect: true };
       }
-      if (
-        toDetail === "PEMBERKASAN_LEGALITAS" ||
-        toDetail === "MENUNGGU_PELUNASAN" ||
-        toDetail === "PEMBERKASAN_PPJB" ||
-        toDetail === "PEMBAYARAN_DP" ||
-        toDetail === "CICILAN_BERJALAN"
-      ) {
+      if (toDetail === "PEMBERKASAN" || toDetail === "PROSES_BANK" || toDetail === "PEMBAYARAN_BERTAHAP") {
         updateData.lunas_at = null;
       }
     }
@@ -584,6 +716,61 @@ export async function applyStage(params: ApplyStageParams) {
       updateData.cancelled_at = new Date();
       updateData.alasan_batal = (alasanBatal || catatanAdmin || "").trim() || "Dibatalkan";
       updateData.active_unit = { disconnect: true };
+
+      // Set all active pengajuan KPR to DIBATALKAN with active_bank_id = null
+      const activePengajuanList = existingTrx.pengajuan_kpr.filter(
+        (p) => p.status !== "DITOLAK" && p.status !== "DIBATALKAN"
+      );
+      for (const p of activePengajuanList) {
+        await tx.pengajuanKPR.update({
+          where: { id: p.id },
+          data: {
+            status: "DIBATALKAN",
+            active_bank_id: null,
+            catatan: "Transaksi dibatalkan",
+            tanggal_keputusan: new Date(),
+          },
+        });
+      }
+
+      // Batalkan SPR aktif jika ada
+      const activeSprToCancel = await tx.spr.findUnique({
+        where: { active_transaksi_id: transaksiId },
+      });
+      if (activeSprToCancel) {
+        await tx.spr.update({
+          where: { id: activeSprToCancel.id },
+          data: {
+            status: "DIBATALKAN",
+            active_transaksi_id: null,
+          },
+        });
+        await logActivity(tx, {
+          entityType: "SPR",
+          entityId: activeSprToCancel.id,
+          action: "SPR_CANCELLED",
+          leadId: existingTrx.itj?.lead_id || null,
+          transaksiId,
+          tahapDetail: "BATAL",
+          actorId,
+          summaryContext: {
+            nomorSpr: activeSprToCancel.nomor_spr,
+            blok: existingTrx.unit.blok,
+            alasan: updateData.alasan_batal,
+          },
+        });
+      }
+
+      // Lepaskan primary_active_transaksi_id
+      await tx.pemohonTransaksi.updateMany({
+        where: {
+          transaksi_id: transaksiId,
+          primary_active_transaksi_id: { not: null },
+        },
+        data: {
+          primary_active_transaksi_id: null,
+        },
+      });
     }
 
     // 10. Execute atomic update with Concurrency Guard
@@ -597,6 +784,7 @@ export async function applyStage(params: ApplyStageParams) {
         tahap_detail: toDetail,
         tahap_since: isSameStage ? undefined : new Date(),
         nama_notaris: updateData.nama_notaris,
+        jenis_akad: (updateData.jenis_akad as JenisAkad) ?? existingTrx.jenis_akad,
         catatan_admin: updateData.catatan_admin,
         rencana_akad_at: updateData.rencana_akad_at,
         rencana_bast_at: updateData.rencana_bast_at,
@@ -607,7 +795,7 @@ export async function applyStage(params: ApplyStageParams) {
         alasan_batal: updateData.alasan_batal,
         active_unit_id: isCancellation ? null : existingTrx.active_unit_id,
         pengajuan_kpr_terpilih_id:
-          toDetail === "AKAD_KREDIT"
+          toDetail === "AKAD" && existingTrx.metode_bayar === "KPR"
             ? chosenPengajuanId
             : isRegression && toDetail !== "BAST"
               ? null
@@ -623,7 +811,7 @@ export async function applyStage(params: ApplyStageParams) {
     }
 
     // 11. Unit Inventory Status Management
-    if (toDetail === "AKAD_KREDIT" || toDetail === "AJB") {
+    if (toDetail === "AKAD") {
       await tx.masterUnit.update({
         where: { id: existingTrx.unit_id },
         data: { status_unit: "SOLD" },
@@ -631,7 +819,9 @@ export async function applyStage(params: ApplyStageParams) {
     }
 
     if (
-      (existingTrx.tahap_detail === "AKAD_KREDIT" || existingTrx.tahap_detail === "AJB") &&
+      (existingTrx.tahap_detail === "AKAD" ||
+        (existingTrx.tahap_detail as string) === "AKAD_KREDIT" ||
+        (existingTrx.tahap_detail as string) === "AJB") &&
       isRegression
     ) {
       await tx.masterUnit.update({
@@ -656,8 +846,9 @@ export async function applyStage(params: ApplyStageParams) {
         });
       } else {
         const isSold =
-          otherActive.tahap_detail === "AKAD_KREDIT" ||
-          otherActive.tahap_detail === "AJB" ||
+          otherActive.tahap_detail === "AKAD" ||
+          (otherActive.tahap_detail as string) === "AKAD_KREDIT" ||
+          (otherActive.tahap_detail as string) === "AJB" ||
           otherActive.tahap_detail === "BAST";
         await tx.masterUnit.update({
           where: { id: existingTrx.unit_id },
@@ -687,33 +878,13 @@ export async function applyStage(params: ApplyStageParams) {
         },
       });
 
-      const actualLeadId = existingTrx.itj?.lead_id;
-      if (actualLeadId) {
-        const activityNotes = [
-          `[STATUS TRANSAKSI] ${toDetail} (${MAKRO_OF[toDetail]})`,
-          catatanAdmin ? `Catatan: ${catatanAdmin.trim()}` : null,
-        ]
-          .filter(Boolean)
-          .join(" • ");
-
-        await tx.aktivitas.create({
-          data: {
-            lead_id: actualLeadId,
-            user_id: actorId,
-            jenis: "LAINNYA",
-            hasil: isCancellation ? "TIDAK_JADI" : "TERTARIK",
-            catatan: activityNotes,
-          },
-        });
-      }
-
       // Record Unified ActivityLog
       let stageAction: ActivityAction = "STAGE_ADVANCED";
       if (isCancellation) {
         stageAction = "TRANSAKSI_CANCELLED";
       } else if (isRegression) {
         stageAction = "STAGE_REVERTED";
-      } else if (toDetail === "AKAD_KREDIT" || toDetail === "AJB") {
+      } else if (toDetail === "AKAD") {
         stageAction = "AKAD_CONFIRMED";
       } else if (toDetail === "BAST") {
         stageAction = "BAST_CONFIRMED";
@@ -731,6 +902,8 @@ export async function applyStage(params: ApplyStageParams) {
         if (val instanceof Date || typeof val === "string") return toWibDay(val);
         return null;
       };
+
+      const actualLeadId = existingTrx.itj?.lead_id;
 
       await logActivity(tx, {
         entityType: "TRANSAKSI",

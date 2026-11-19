@@ -1,15 +1,19 @@
 import { z } from "zod";
 
 export const ItemBASTEnum = z.enum([
-  "PONDASI_STRUKTUR",
-  "DINDING_PLESTER_CAT",
-  "ATAP_PLAFON",
-  "LANTAI_KERAMIK",
-  "KUSEN_PINTU_JENDELA",
-  "KELISTRIKAN",
-  "SANITASI_AIR_POMPA",
-  "FASAD_KEBERSIHAN",
+  "PINTU",
+  "JENDELA",
+  "DINDING",
+  "LANTAI",
+  "DAPUR",
+  "KAMAR_MANDI_WC",
+  "PLAFON",
+  "ATAP",
+  "LISTRIK",
+  "AIR"
 ]);
+
+
 
 export const StatusBASTEnum = z.enum([
   "BELUM_LENGKAP",

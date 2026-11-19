@@ -175,6 +175,25 @@ describe("actions/customer.action.ts - Buku Induk Customer Directory", () => {
       expect(prisma.customer.update).not.toHaveBeenCalled();
     });
 
+    it("rejects update if caller has DIRECTOR role (read-only enforcement)", async () => {
+      mockAuth.mockResolvedValueOnce({
+        user: { id: "3", role: "DIRECTOR" },
+      });
+
+      const res = await updateCustomerIdentity(1, {
+        nama_ktp: "Budi Santoso",
+        nik: "3508123456780001",
+        tempat_lahir: "Lumajang",
+        tgl_lahir: "1990-05-12",
+        alamat_ktp: "Jl. Sukodono No. 10",
+        no_hp: "081234567890",
+      });
+
+      expect(res.success).toBe(false);
+      expect(res.message).toContain("Hanya Administrator yang dapat memperbarui identitas customer");
+      expect(prisma.customer.update).not.toHaveBeenCalled();
+    });
+
     it("enforces NIK uniqueness check if NIK is changed to one already used", async () => {
       vi.mocked(prisma.customer.findUnique).mockResolvedValue({
         id: 1,

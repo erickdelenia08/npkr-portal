@@ -110,17 +110,22 @@ export function StepPembayaran({
     docsSummary.pengajuan.done + docsSummary.akad.done;
   const missingAkadCount = docsSummary.missingForAkad.length;
 
-  const isMenungguPelunasan = currentTahapDetail === "MENUNGGU_PELUNASAN";
-  const isPembayaranDp = currentTahapDetail === "PEMBAYARAN_DP";
-  const isCicilanBerjalan = currentTahapDetail === "CICILAN_BERJALAN";
+  const isPembayaranBertahap =
+    currentTahapDetail === "PEMBAYARAN_BERTAHAP" ||
+    (currentTahapDetail as string) === "PEMBAYARAN_DP" ||
+    (currentTahapDetail as string) === "CICILAN_BERJALAN";
+  const isPembayaranDp =
+    currentTahapDetail === "PEMBAYARAN_BERTAHAP" ||
+    (currentTahapDetail as string) === "PEMBAYARAN_DP";
+  const isCicilanBerjalan =
+    currentTahapDetail === "PEMBAYARAN_BERTAHAP" ||
+    (currentTahapDetail as string) === "CICILAN_BERJALAN";
+  const isMenungguPelunasan = (currentTahapDetail as string) === "MENUNGGU_PELUNASAN";
   const isTahapPelunasan = currentTahapDetail === "PELUNASAN";
 
   const canAdvanceStage = () => {
-    if (isMenungguPelunasan || isCicilanBerjalan) {
+    if (isPembayaranBertahap || isMenungguPelunasan) {
       return isLunas && Boolean(tglPelunasan) && tglPelunasan <= today;
-    }
-    if (isPembayaranDp) {
-      return isDpLunas;
     }
     if (isTahapPelunasan) {
       return missingAkadCount === 0;
@@ -467,35 +472,7 @@ export function StepPembayaran({
                 <Award className="w-3.5 h-3.5" />
                 <span>Catat Akad (AJB)</span>
               </Button>
-            ) : isMenungguPelunasan ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={!canAdvanceStage() || isPending}
-                onClick={() => handleAdvance("PELUNASAN")}
-                className="bg-deep-teal hover:bg-teal-900 text-white text-xs h-8 font-semibold gap-1.5 shadow-2xs disabled:opacity-50"
-              >
-                {isPending ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <span>Konfirmasi Pelunasan</span>
-                )}
-              </Button>
-            ) : isPembayaranDp ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={!canAdvanceStage() || isPending}
-                onClick={() => handleAdvance("CICILAN_BERJALAN")}
-                className="bg-deep-teal hover:bg-teal-900 text-white text-xs h-8 font-semibold gap-1.5 shadow-2xs disabled:opacity-50"
-              >
-                {isPending ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <span>Lanjut ke Cicilan Berjalan</span>
-                )}
-              </Button>
-            ) : isCicilanBerjalan ? (
+            ) : (isMenungguPelunasan || isPembayaranBertahap) ? (
               <Button
                 type="button"
                 size="sm"

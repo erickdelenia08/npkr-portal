@@ -180,8 +180,8 @@ export async function updateInspeksiBAST(
     ) as ItemBAST;
     targetStatus =
       inputOrTransaksiId.newStatus === "SESUAI" ||
-      inputOrTransaksiId.newStatus === "SELESAI_DIPERBAIKI" ||
-      inputOrTransaksiId.newStatus === "LENGKAP"
+        inputOrTransaksiId.newStatus === "SELESAI_DIPERBAIKI" ||
+        inputOrTransaksiId.newStatus === "LENGKAP"
         ? "LENGKAP"
         : "BELUM_LENGKAP";
   } else {
@@ -191,8 +191,8 @@ export async function updateInspeksiBAST(
     ) as ItemBAST;
     targetStatus =
       maybeNewStatus === "SESUAI" ||
-      maybeNewStatus === "SELESAI_DIPERBAIKI" ||
-      maybeNewStatus === "LENGKAP"
+        maybeNewStatus === "SELESAI_DIPERBAIKI" ||
+        maybeNewStatus === "LENGKAP"
         ? "LENGKAP"
         : "BELUM_LENGKAP";
   }

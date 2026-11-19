@@ -10,7 +10,6 @@ import {
   SlidersHorizontal,
   Loader2,
   ArrowRight,
-  Check,
   Award,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -39,52 +38,64 @@ export interface BastItemDef {
 
 export const MASTER_BAST_ITEMS: BastItemDef[] = [
   {
-    key: "PONDASI_STRUKTUR",
-    title: "Pondasi & Struktur",
+    key: "PINTU",
+    title: "Pintu",
     description:
-      "Sloof, kolom praktis, ring balok, dan kestabilan struktur bangunan.",
+      "Engsel, handle, dan kunci berfungsi normal, daun pintu menutup rapat dan presisi.",
   },
   {
-    key: "DINDING_PLESTER_CAT",
-    title: "Dinding, Plesteran & Cat",
+    key: "JENDELA",
+    title: "Jendela",
     description:
-      "Plesteran aci halus, kerapihan cat, bebas retak rambut, dan tidak lembab.",
+      "Kusen dan daun jendela terpasang rapi, menutup presisi, pengunci dan engsel berfungsi normal.",
   },
   {
-    key: "ATAP_PLAFON",
-    title: "Rangka Atap & Plafon",
+    key: "DINDING",
+    title: "Dinding",
     description:
-      "Kerapihan plafon gypsum/GRC, rangka baja ringan, dan bebas kebocoran.",
+      "Kerapihan hasil pengecatan (cat) rata, bebas retak rambut, serta pemasangan roster rapi dan presisi.",
   },
   {
-    key: "LANTAI_KERAMIK",
-    title: "Lantai & Keramik",
+    key: "LANTAI",
+    title: "Lantai",
     description:
-      "Keramik terpasang rata, nat terisi penuh, tidak ada keramik kopong / pecah.",
+      "Permukaan terpasang rata, nat terisi penuh, tidak ada material yang kopong atau pecah.",
   },
   {
-    key: "KUSEN_PINTU_JENDELA",
-    title: "Kusen, Pintu & Jendela",
+    key: "DAPUR",
+    title: "Dapur",
     description:
-      "Engsel, handle, kunci berfungsi normal, daun pintu/jendela menutup presisi.",
+      "Kondisi meja dapur (zink/bak cuci piring), kran air dapur, dan saluran pembuangan berfungsi baik.",
   },
   {
-    key: "KELISTRIKAN",
-    title: "Kelistrikan & Penerangan",
+    key: "KAMAR_MANDI_WC",
+    title: "Kamar Mandi / WC",
     description:
-      "Semua stop kontak, saklar, fiting lampu menyala normal, MCB aman.",
+      "Closet, kran air, shower, dan floor drain berfungsi normal, kemiringan lantai pas sehingga air tidak menggenang.",
   },
   {
-    key: "SANITASI_AIR_POMPA",
-    title: "Sanitasi, Kran & Pompa Air",
+    key: "PLAFON",
+    title: "Plafon",
     description:
-      "Kran mengalir lancar, pompa berfungsi, closet, floor drain normal.",
+      "Terpasang rapi, rata, tidak ada retak, pengecatan rata, dan bebas dari noda/bekas rembesan air.",
   },
   {
-    key: "FASAD_KEBERSIHAN",
-    title: "Fasad & Kebersihan Akhir",
+    key: "ATAP",
+    title: "Atap",
     description:
-      "Tampilan eksterior rapih, sisa puing material dibersihkan, halaman siap huni.",
+      "Rangka kuat, penutup atap terpasang rapi, presisi, dan sudah dipastikan bebas dari kebocoran.",
+  },
+  {
+    key: "LISTRIK",
+    title: "Listrik",
+    description:
+      "Semua stop kontak, saklar, dan fiting lampu berfungsi normal, serta instalasi MCB aman.",
+  },
+  {
+    key: "AIR",
+    title: "Air",
+    description:
+      "Aliran dan debit air lancar, fungsi pompa air normal, instalasi pipa aman dan bebas dari kebocoran.",
   },
 ];
 
@@ -108,6 +119,28 @@ export interface StepAkadBastProps {
   onOpenOtherOptions: () => void;
   onReturnToActive: () => void;
 }
+
+/* ───────────────────────── small blocks ───────────────────────── */
+
+const CARD = "bg-white rounded-xl border border-mist shadow-xs";
+const INPUT =
+  "w-full h-10 rounded-lg border border-mist bg-white px-3 md:text-md text-[12px] text-carbon-ink focus:border-deep-teal focus:outline-none disabled:bg-bone disabled:text-slate disabled:cursor-not-allowed";
+
+function SummaryRow({ label, value, mono }: { label: string; value: React.ReactNode; mono?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-2 sm:block sm:py-0">
+      <dt className="md:text-xs text-[12px] text-slate shrink-0">{label}</dt>
+      <dd
+        className={`md:text-sm text-[11px] font-medium text-carbon-ink text-right sm:text-left sm:mt-0.5 wrap-break-word ${mono ? "font-mono" : ""
+          }`}
+      >
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+/* ───────────────────────── main ───────────────────────── */
 
 export function StepAkadBast({
   transaksiId,
@@ -136,6 +169,7 @@ export function StepAkadBast({
   const isCompleted = currentTahapDetail === "BAST";
   const isCancelled = currentTahapDetail === "BATAL";
   const isKavling = kategoriUnit === "KAVLING";
+  const locked = !canEdit || isCompleted || isCancelled;
   const today = todayWIB();
 
   const [tglBast, setTglBast] = useState(
@@ -152,9 +186,7 @@ export function StepAkadBast({
     const map = {} as Record<ItemBAST, { status: StatusBAST }>;
     MASTER_BAST_ITEMS.forEach((def) => {
       const found = initialChecklistBast.find((x) => x.item === def.key);
-      map[def.key] = {
-        status: found?.status ?? "BELUM_LENGKAP",
-      };
+      map[def.key] = { status: found?.status ?? "BELUM_LENGKAP" };
     });
     return map;
   });
@@ -177,30 +209,28 @@ export function StepAkadBast({
       ? toWibDay(initialTglAjb)
       : "-";
 
-  const lengkapBastCount = useMemo(() => {
-    return MASTER_BAST_ITEMS.filter(
-      (item) => checklistMap[item.key]?.status === "LENGKAP"
-    ).length;
-  }, [checklistMap]);
+  const total = MASTER_BAST_ITEMS.length;
+  const lengkapCount = useMemo(
+    () =>
+      MASTER_BAST_ITEMS.filter((i) => checklistMap[i.key]?.status === "LENGKAP")
+        .length,
+    [checklistMap]
+  );
 
-  const isBastFormComplete = isKavling
-    ? lahanChecked
-    : lengkapBastCount === MASTER_BAST_ITEMS.length;
+  const isFormComplete = isKavling ? lahanChecked : lengkapCount === total;
 
-  const handleToggleBastItem = async (key: ItemBAST) => {
-    if (!canEdit || isPending || isCompleted || isCancelled || savingItems[key])
-      return;
+  /* ── handlers ── */
 
-    const currentItem = checklistMap[key] || { status: "BELUM_LENGKAP" };
+  const handleToggleItem = async (key: ItemBAST) => {
+    if (locked || isPending || savingItems[key]) return;
+
+    const prevItem = checklistMap[key] || { status: "BELUM_LENGKAP" as StatusBAST };
     const newStatus: StatusBAST =
-      currentItem.status === "LENGKAP" ? "BELUM_LENGKAP" : "LENGKAP";
+      prevItem.status === "LENGKAP" ? "BELUM_LENGKAP" : "LENGKAP";
 
-    // Optimistic UI update
-    setChecklistMap((prev) => ({
-      ...prev,
-      [key]: { status: newStatus },
-    }));
-    setSavingItems((prev) => ({ ...prev, [key]: true }));
+    // optimistic
+    setChecklistMap((p) => ({ ...p, [key]: { status: newStatus } }));
+    setSavingItems((p) => ({ ...p, [key]: true }));
 
     try {
       const res = await updateChecklistBAST({
@@ -208,26 +238,21 @@ export function StepAkadBast({
         item: key,
         status: newStatus,
       });
-
       if (!res.success) {
-        setChecklistMap((prev) => ({ ...prev, [key]: currentItem }));
+        setChecklistMap((p) => ({ ...p, [key]: prevItem }));
         toast.error(res.error || "Gagal memperbarui checklist serah terima.");
-      } else {
-        toast.success(res.message || "Status serah terima berhasil diperbarui.");
       }
+      // sukses: tanpa toast, indikator per baris sudah cukup
     } catch (err: unknown) {
-      setChecklistMap((prev) => ({ ...prev, [key]: currentItem }));
-      toast.error(
-        err instanceof Error ? err.message : "Terjadi kesalahan sistem."
-      );
+      setChecklistMap((p) => ({ ...p, [key]: prevItem }));
+      toast.error(err instanceof Error ? err.message : "Terjadi kesalahan sistem.");
     } finally {
-      setSavingItems((prev) => ({ ...prev, [key]: false }));
+      setSavingItems((p) => ({ ...p, [key]: false }));
     }
   };
 
-  const handleSaveRencanaBast = () => {
+  const handleSaveRencana = () => {
     if (!canEdit) return;
-
     startJadwalTransition(async () => {
       try {
         const res = await simpanJadwalTransaksi({
@@ -235,18 +260,14 @@ export function StepAkadBast({
           version,
           rencanaBastAt: rencanaBastAt || null,
         });
-
         if (!res.success) {
           toast.error(res.error || "Gagal menyimpan rencana BAST.");
           return;
         }
-
-        toast.success(res.message || "Rencana tanggal BAST berhasil disimpan.");
+        toast.success(res.message || "Rencana tanggal BAST disimpan.");
         router.refresh();
       } catch (err: unknown) {
-        toast.error(
-          err instanceof Error ? err.message : "Terjadi kesalahan sistem."
-        );
+        toast.error(err instanceof Error ? err.message : "Terjadi kesalahan sistem.");
       }
     });
   };
@@ -264,334 +285,280 @@ export function StepAkadBast({
           tglBast: tglBast || null,
           lahanConfirmed: isKavling ? lahanChecked : null,
         });
-
         if (!res.success) {
           toast.error(res.error || "Gagal menyelesaikan serah terima (BAST).");
           return;
         }
-
         toast.success(
-          res.message || "Serah terima (BAST) berhasil diselesaikan! Transaksi selesai."
+          res.message || "Serah terima (BAST) selesai. Transaksi tuntas."
         );
         router.refresh();
       } catch (err: unknown) {
-        toast.error(
-          err instanceof Error ? err.message : "Terjadi kesalahan sistem."
-        );
+        toast.error(err instanceof Error ? err.message : "Terjadi kesalahan sistem.");
       }
     });
   };
 
+  /* ── render ── */
+
   return (
-    <div className="space-y-5">
-      {/* ─── Completion Banner if BAST ─── */}
+    <div className="space-y-4 sm:space-y-5">
+      {/* Banner selesai */}
       {isCompleted && (
-        <div className="flex items-start gap-3 p-4 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-950">
-          <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+        <div className="flex items-start gap-3 p-3.5 sm:p-4 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-950">
+          <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
-          <div>
-            <h3 className="text-sm font-bold">
-              Transaksi Selesai — Serah Terima Unit (BAST)
-            </h3>
+          <div className="min-w-0">
+            <h3 className="text-sm font-bold">Transaksi selesai</h3>
             <p className="text-xs text-emerald-900 mt-0.5 leading-relaxed">
-              Unit telah resmi diserahterimakan kepada konsumen beserta kunci dan berita acara serah terima. Seluruh tahapan transaksi telah tuntas.
+              Unit sudah diserahterimakan kepada konsumen. Semua tahapan transaksi tuntas.
             </p>
           </div>
         </div>
       )}
 
-      {/* ─── Akad / AJB Execution Summary ─── */}
-      <div className="bg-white rounded-xl border border-mist p-4 sm:p-5 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between border-b border-mist/70 pb-3">
-          <h3 className="text-sm font-bold text-carbon-ink flex items-center gap-2">
-            <Award className="w-4 h-4 text-deep-teal" />
-            <span>Realisasi Akad / AJB</span>
+      {/* Realisasi Akad */}
+      <section className={`${CARD} p-4 sm:p-5`}>
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-mist/70">
+          <h3 className="text-sm font-bold text-carbon-ink flex items-center gap-2 min-w-0">
+            <Award className="w-4 h-4 text-deep-teal shrink-0" />
+            <span className="truncate">Realisasi Akad</span>
           </h3>
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
+            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
             Terlaksana
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div className="p-2.5 rounded-lg border border-mist bg-bone/30">
-            <span className="block text-[11px] text-slate font-medium">
-              Tanggal Pelaksanaan
-            </span>
-            <span className="font-mono font-bold text-carbon-ink">
-              {tglAkadDisplay}
-            </span>
-          </div>
-
-          <div className="p-2.5 rounded-lg border border-mist bg-bone/30">
-            <span className="block text-[11px] text-slate font-medium">
-              Notaris / PPAT
-            </span>
-            <span className="font-semibold text-carbon-ink">
-              {initialNotaris || "-"}
-            </span>
-          </div>
-
-          <div className="p-2.5 rounded-lg border border-mist bg-bone/30">
-            <span className="block text-[11px] text-slate font-medium">
-              {metodeBayar === "KPR" ? "Bank Pembiaya (SP3K)" : "Skema Transaksi"}
-            </span>
-            <span className="font-semibold text-carbon-ink">
-              {metodeBayar === "KPR"
+        <dl className="mt-1 sm:mt-3 divide-y divide-mist/60 sm:divide-y-0 sm:grid sm:grid-cols-3 sm:gap-4">
+          <SummaryRow label="Tanggal" value={tglAkadDisplay} />
+          <SummaryRow label="Notaris / PPAT" value={initialNotaris || "-"} />
+          <SummaryRow
+            label={metodeBayar === "KPR" ? "Bank pembiaya" : "Skema"}
+            value={
+              metodeBayar === "KPR"
                 ? bankTerpilih?.bank.nama || "Bank SP3K"
-                : metodeBayar}
-            </span>
-          </div>
-        </div>
-      </div>
+                : metodeBayar
+            }
+          />
+        </dl>
+      </section>
 
-      {/* ─── Inspection Checklist (BAST) ─── */}
-      <div className="bg-white rounded-xl border border-mist p-4 sm:p-5 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-mist/70 pb-3">
-          <div>
-            <h3 className="text-sm sm:text-base font-bold text-carbon-ink tracking-tight flex items-center gap-2">
-              <Home className="w-4 h-4 text-deep-teal" />
-              <span>Verifikasi Fisik Serah Terima Unit (BAST)</span>
+      {/* Verifikasi fisik */}
+      <section className={`${CARD} p-4 sm:p-5 space-y-4`}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-bold text-carbon-ink flex items-center gap-2">
+              <Home className="w-4 h-4 text-deep-teal shrink-0" />
+              Verifikasi fisik unit
             </h3>
-            <p className="text-xs text-slate mt-0.5">
+            <p className="text-xs text-slate mt-1 leading-snug">
               {isKavling
-                ? "Konfirmasi verifikasi patok batas lahan dan aksesibilitas kavling."
-                : "Seluruh item fisik wajib berstatus Lengkap sebelum penandatanganan Berita Acara."}
+                ? "Konfirmasi patok batas dan akses kavling."
+                : "Centang tiap item setelah diperiksa. Semua harus lengkap sebelum BAST."}
             </p>
           </div>
-
           <span
-            className={`px-2.5 py-1 rounded-md text-xs font-bold border shrink-0 ${isBastFormComplete
+            className={`px-2 py-1 rounded-md text-xs font-bold border shrink-0 tabular-nums ${isFormComplete
               ? "bg-emerald-50 text-emerald-800 border-emerald-200"
               : "bg-bone text-graphite border-mist"
               }`}
           >
             {isKavling
               ? lahanChecked
-                ? "Lahan Terkonfirmasi"
-                : "Belum Dikonfirmasi"
-              : `${lengkapBastCount}/${MASTER_BAST_ITEMS.length} Item Lengkap`}
+                ? "Terkonfirmasi"
+                : "Belum"
+              : `${lengkapCount}/${total}`}
           </span>
         </div>
 
         {isKavling ? (
-          <div className="rounded-xl space-y-3">
-            <label
-              htmlFor="bast-kavling-check"
-              className="flex items-start gap-3 p-3 rounded-lg border border-mist bg-white cursor-pointer hover:bg-bone/40 transition-colors"
-            >
-              <input
-                id="bast-kavling-check"
-                type="checkbox"
-                checked={lahanChecked}
-                disabled={!canEdit || isPending || isCompleted}
-                onChange={(e) => setLahanChecked(e.target.checked)}
-                className="mt-0.5 w-4 h-4 rounded text-deep-teal focus:ring-deep-teal disabled:opacity-60"
-              />
-              <div className="text-xs">
-                <span className="font-bold text-carbon-ink block">
-                  Konfirmasi Serah Terima Fisik Lahan Kavling
-                </span>
-                <span className="text-slate block mt-0.5">
-                  Patok batas tanah kavling telah diverifikasi di lapangan bersama konsumen dan siap diserahterimakan.
-                </span>
-              </div>
-            </label>
-          </div>
+          <label
+            htmlFor="bast-kavling-check"
+            className={`flex items-start gap-3 p-3.5 rounded-xl border min-h-14 transition-colors ${lahanChecked ? "border-emerald-200 bg-emerald-50/40" : "border-mist bg-white"
+              } ${locked ? "cursor-default" : "cursor-pointer hover:bg-bone/40"}`}
+          >
+            <input
+              id="bast-kavling-check"
+              type="checkbox"
+              checked={lahanChecked}
+              disabled={locked || isPending}
+              onChange={(e) => setLahanChecked(e.target.checked)}
+              className="mt-0.5 size-5 shrink-0 rounded text-deep-teal focus:ring-deep-teal disabled:opacity-60"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-carbon-ink">
+                Serah terima fisik lahan kavling
+              </span>
+              <span className="block text-xs text-slate leading-snug mt-0.5">
+                Patok batas sudah diverifikasi di lapangan bersama konsumen.
+              </span>
+            </span>
+          </label>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {MASTER_BAST_ITEMS.map((item) => {
-              const itemState = checklistMap[item.key] || {
-                status: "BELUM_LENGKAP",
-              };
-              const isSavingThis = Boolean(savingItems[item.key]);
-              const isLengkap = itemState.status === "LENGKAP";
-
-              return (
-                <div
-                  key={item.key}
-                  className={`flex flex-col justify-between p-3.5 rounded-lg border transition-all text-xs ${isLengkap
-                    ? "border-emerald-200 bg-emerald-50/30"
-                    : "border-mist bg-white"
-                    }`}
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-carbon-ink">
-                        {item.title}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {isSavingThis && (
-                          <Loader2 className="w-3 h-3 animate-spin text-steel" />
-                        )}
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${isLengkap
-                            ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                            : "bg-bone text-steel border-mist"
-                            }`}
-                        >
-                          {isLengkap ? "Lengkap" : "Belum Lengkap"}
-                        </span>
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-slate leading-relaxed">
-                      {item.description}
-                    </p>
-                  </div>
-
-                  {!isCompleted && canEdit && (
-                    <div className="mt-3 pt-2.5 border-t border-mist/70 flex items-center justify-between">
-                      <span className="text-[11px] text-slate">
-                        {isLengkap ? "Fisik terverifikasi" : "Belum diperiksa"}
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={isLengkap ? "outline" : "default"}
-                        disabled={isPending || isSavingThis}
-                        onClick={() => handleToggleBastItem(item.key)}
-                        className={`h-7 px-2.5 text-xs font-semibold ${isLengkap
-                          ? "border-mist text-graphite hover:bg-bone"
-                          : "bg-deep-teal hover:bg-teal-900 text-white"
-                          }`}
-                      >
-                        {isLengkap ? (
-                          <>
-                            <Check className="mr-1 w-3 h-3 text-emerald-600" />
-                            Tandai Belum
-                          </>
-                        ) : (
-                          <>
-                            <Check className="mr-1 w-3 h-3" />
-                            Tandai Lengkap
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* ─── Schedule & Actual Date Input ─── */}
-      {!isCompleted && (
-        <div className="bg-white rounded-xl border border-mist p-4 sm:p-5 shadow-2xs space-y-4">
-          <h3 className="text-sm font-bold text-carbon-ink flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-deep-teal" />
-            <span>Jadwal Serah Terima Unit</span>
-          </h3>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-lg">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="fld-rencanaBast"
-                className="block text-xs font-semibold text-carbon-ink"
-              >
-                Rencana Tanggal BAST
-              </label>
-              <input
-                id="fld-rencanaBast"
-                type="date"
-                value={rencanaBastAt}
-                disabled={!canEdit || isPending || isSavingJadwal}
-                onChange={(e) => setRencanaBastAt(e.target.value)}
-                className="w-full rounded-lg border border-mist bg-white px-3 py-2 text-xs focus:border-deep-teal focus:outline-none"
+          <div className="space-y-3">
+            <div
+              role="progressbar"
+              aria-label="Progres verifikasi fisik"
+              aria-valuemin={0}
+              aria-valuemax={total}
+              aria-valuenow={lengkapCount}
+              className="h-1.5 rounded-full bg-mist overflow-hidden"
+            >
+              <div
+                className="h-full bg-emerald-600 transition-all"
+                style={{ width: `${(lengkapCount / total) * 100}%` }}
               />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!canEdit || isPending || isSavingJadwal}
-                onClick={handleSaveRencanaBast}
-                className="text-xs h-7 mt-1 border-mist text-graphite"
-              >
-                {isSavingJadwal ? (
-                  <Loader2 className="w-3 h-3 animate-spin mr-1" />
-                ) : null}
-                <span>Simpan Rencana</span>
-              </Button>
             </div>
 
+            <ul className="divide-y divide-mist rounded-xl border border-mist overflow-hidden">
+              {MASTER_BAST_ITEMS.map((item) => {
+                const isLengkap = checklistMap[item.key]?.status === "LENGKAP";
+                const isSavingThis = Boolean(savingItems[item.key]);
+
+                return (
+                  <li key={item.key}>
+                    <label
+                      className={`flex items-start gap-3 px-3.5 py-3 min-h-14 transition-colors ${isLengkap ? "bg-emerald-50/40" : "bg-white"
+                        } ${locked ? "cursor-default" : "cursor-pointer hover:bg-bone/40"}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isLengkap}
+                        disabled={locked || isPending || isSavingThis}
+                        onChange={() => handleToggleItem(item.key)}
+                        className="mt-0.5 size-5 shrink-0 rounded text-deep-teal focus:ring-deep-teal disabled:opacity-60"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs md:text-sm font-semibold text-carbon-ink">
+                          {item.title}
+                        </span>
+                        <span className="block text-[11px] md:text-xs text-slate leading-snug mt-0.5">
+                          {item.description}
+                        </span>
+                      </span>
+                      {isSavingThis && (
+                        <Loader2 className="w-4 h-4 mt-0.5 animate-spin text-steel shrink-0" />
+                      )}
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {/* Jadwal */}
+      {!isCompleted && (
+        <section className={`${CARD} p-4 sm:p-5 space-y-4`}>
+          <h3 className="text-sm font-bold text-carbon-ink flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-deep-teal" />
+            Jadwal serah terima
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 max-w-xl">
+            {/* Rencana */}
             <div className="space-y-1.5">
-              <label
-                htmlFor="fld-tglBast"
-                className="block text-xs font-semibold text-carbon-ink"
-              >
-                Tanggal BAST Aktual <span className="text-rose-600">*</span>
+              <label htmlFor="fld-rencanaBast" className="block text-xs font-semibold text-carbon-ink">
+                Rencana tanggal BAST
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="fld-rencanaBast"
+                  type="date"
+                  value={rencanaBastAt}
+                  disabled={!canEdit || isPending || isSavingJadwal}
+                  onChange={(e) => setRencanaBastAt(e.target.value)}
+                  className={INPUT}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!canEdit || isPending || isSavingJadwal}
+                  onClick={handleSaveRencana}
+                  className="h-10 px-3 text-xs border-mist text-graphite shrink-0"
+                >
+                  {isSavingJadwal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Simpan"}
+                </Button>
+              </div>
+            </div>
+
+            {/* Aktual */}
+            <div className="space-y-1.5">
+              <label htmlFor="fld-tglBast" className="block text-xs font-semibold text-carbon-ink">
+                Tanggal BAST aktual <span className="text-rose-600">*</span>
               </label>
               <input
                 id="fld-tglBast"
                 type="date"
                 max={today}
                 value={tglBast}
-                disabled={!canEdit || isPending}
+                disabled={!canEdit || isPending || !isFormComplete}
                 onChange={(e) => setTglBast(e.target.value)}
-                className="w-full rounded-lg border border-mist bg-white px-3 py-2 text-xs focus:border-deep-teal focus:outline-none"
+                className={INPUT}
               />
+              {!isFormComplete && (
+                <p className="text-[11px] text-slate">
+                  Aktif setelah verifikasi fisik lengkap.
+                </p>
+              )}
             </div>
           </div>
-        </div>
+        </section>
       )}
-
 
       <ConfirmDialog
         open={confirmOpen}
         pending={isPending}
-        title="Selesaikan Serah Terima (BAST)?"
+        title="Selesaikan serah terima (BAST)?"
         description={
           <div className="space-y-2 text-xs text-graphite">
             <p>
-              Setelah BAST disimpan, transaksi dinyatakan{" "}
-              <strong className="text-carbon-ink font-bold">SELESAI</strong> dan tidak dapat diubah lagi.
+              Setelah BAST disimpan, transaksi berstatus{" "}
+              <strong className="text-carbon-ink font-bold">SELESAI</strong> dan tidak bisa diubah lagi.
             </p>
             <p>
-              Pastikan serah terima fisik unit dan penandatanganan Berita Acara Serah Terima telah dilakukan bersama konsumen.
+              Pastikan serah terima fisik dan penandatanganan Berita Acara sudah dilakukan bersama konsumen.
             </p>
           </div>
         }
-        confirmLabel="Ya, Selesaikan BAST"
+        confirmLabel="Ya, selesaikan BAST"
         tone="default"
         onConfirm={handleExecuteBast}
         onCancel={() => setConfirmOpen(false)}
       />
 
-      {/* ─── Sticky Action Bar ─── */}
       <StickyActionBar
         statusText={
           isCompleted ? (
+            <span className="text-emerald-700 font-medium">✓ Transaksi selesai</span>
+          ) : isFormComplete ? (
             <span className="text-emerald-700 font-medium">
-              ✓ Transaksi Selesai (BAST Terbit)
-            </span>
-          ) : isBastFormComplete ? (
-            <span className="text-emerald-700 font-medium">
-              ✓ Verifikasi fisik unit lengkap ({lengkapBastCount}/{MASTER_BAST_ITEMS.length})
+              ✓ Verifikasi lengkap{isKavling ? "" : ` (${lengkapCount}/${total})`}
             </span>
           ) : (
             <span className="text-amber-700 font-medium">
               {isKavling
-                ? "Konfirmasi serah terima lahan belum dicentang"
-                : `${MASTER_BAST_ITEMS.length - lengkapBastCount} item inspeksi fisik belum lengkap`}
+                ? "Konfirmasi lahan belum dicentang"
+                : `${total - lengkapCount} item belum lengkap`}
             </span>
           )
         }
         secondaryAction={
-          <>
-            {canEdit && !isCompleted && !isCancelled && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onOpenOtherOptions}
-                className="text-xs h-8 text-graphite border-mist gap-1.5"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-steel" />
-              </Button>
-            )}
-          </>
+          canEdit && !isCompleted && !isCancelled ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label="Opsi lain"
+              onClick={onOpenOtherOptions}
+              className="h-9 w-9 p-0 text-graphite border-mist"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-steel" />
+            </Button>
+          ) : null
         }
       >
         {isViewStepActive ? (
@@ -599,16 +566,16 @@ export function StepAkadBast({
             <Button
               type="button"
               size="sm"
-              disabled={!isBastFormComplete || !tglBast || isPending}
+              disabled={!isFormComplete || !tglBast || isPending}
               onClick={() => setConfirmOpen(true)}
-              className="bg-deep-teal hover:bg-teal-900 text-white text-xs h-8 font-semibold gap-1.5 shadow-2xs disabled:opacity-50"
+              className="bg-deep-teal hover:bg-teal-900 text-white text-xs h-9 font-semibold gap-1.5 shadow-2xs disabled:opacity-50"
             >
               {isPending ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Home className="w-3.5 h-3.5" />
               )}
-              <span>Selesaikan Serah Terima (BAST)</span>
+              <span>Selesaikan BAST</span>
             </Button>
           ) : null
         ) : (
@@ -616,14 +583,13 @@ export function StepAkadBast({
             type="button"
             size="sm"
             onClick={onReturnToActive}
-            className="bg-deep-teal hover:bg-teal-900 text-white text-xs h-8 font-semibold gap-1.5 shadow-2xs"
+            className="bg-deep-teal hover:bg-teal-900 text-white text-xs h-9 font-semibold gap-1.5 shadow-2xs"
           >
-            <span>Kembali ke Tahap Aktif</span>
+            <span>Kembali ke tahap aktif</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Button>
         )}
       </StickyActionBar>
-      {/* <span className=" fixed -bottom-[0%] w-full h-20 z-999999 bg-yellow-300">anjiirr</span> */}
     </div>
   );
 }

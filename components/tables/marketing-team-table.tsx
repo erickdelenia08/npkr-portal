@@ -392,8 +392,8 @@ export function MarketingTeamTable({ initialUsers }: MarketingTeamTableProps) {
                           type="button"
                           onClick={() => handleOpenToggle(user)}
                           className={`px-2 py-1 rounded text-xs font-medium border transition-colors ${user.isActive
-                              ? "border-zinc-200 bg-white text-zinc-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50"
-                              : "border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-100/60"
+                            ? "border-zinc-200 bg-white text-zinc-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50"
+                            : "border-emerald-200 bg-emerald-50/50 text-emerald-700 hover:bg-emerald-100/60"
                             }`}
                         >
                           {user.isActive ? "Nonaktifkan" : "Aktifkan"}
@@ -483,6 +483,7 @@ export function MarketingTeamTable({ initialUsers }: MarketingTeamTableProps) {
                   <option value="MARKETING">MARKETING — Sales & Follow-up Lead</option>
                   <option value="ADMIN">ADMIN — Pengelolaan Berkas & Transaksi</option>
                   <option value="MANAGER">MANAGER — Pengawasan & Rekap Eksekutif</option>
+                  <option value="DIRECTOR">DIRECTOR</option>
                 </select>
               </div>
 
@@ -697,8 +698,8 @@ export function MarketingTeamTable({ initialUsers }: MarketingTeamTableProps) {
                   onClick={handleToggleConfirm}
                   disabled={isPending}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white rounded transition-colors disabled:opacity-50 ${targetToggleUser.isActive
-                      ? "bg-rose-600 hover:bg-rose-700"
-                      : "bg-zinc-900 hover:bg-zinc-800"
+                    ? "bg-rose-600 hover:bg-rose-700"
+                    : "bg-zinc-900 hover:bg-zinc-800"
                     }`}
                 >
                   {isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

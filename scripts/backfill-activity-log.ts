@@ -104,7 +104,11 @@ async function runBackfill() {
     let action: ActivityAction = "STAGE_ADVANCED";
     if (log.detail_sesudah === "BATAL") {
       action = "TRANSAKSI_CANCELLED";
-    } else if (log.detail_sesudah === "AKAD_KREDIT" || log.detail_sesudah === "AJB") {
+    } else if (
+      log.detail_sesudah === "AKAD" ||
+      (log.detail_sesudah as string) === "AKAD_KREDIT" ||
+      (log.detail_sesudah as string) === "AJB"
+    ) {
       action = "AKAD_CONFIRMED";
     } else if (log.detail_sesudah === "BAST") {
       action = "BAST_CONFIRMED";

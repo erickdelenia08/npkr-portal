@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Check, Lock } from "lucide-react";
+import { Check } from "lucide-react";
 import {
   type UiStepId,
   type UiStepDefinition,
@@ -9,6 +9,7 @@ import {
 } from "@/lib/transaksi/stage-map";
 import type { DocumentsSummary } from "@/lib/transaksi/document-rules";
 import type { TahapDetail } from "@/generated/prisma";
+import { cn } from "@/lib/utils";
 
 export interface TransaksiStepperProps {
   steps: UiStepDefinition[];
@@ -26,25 +27,16 @@ export function TransaksiStepper({
   activeStep,
   currentTahapDetail,
   onSelectStep,
-  docsSummary,
 }: TransaksiStepperProps) {
-  // Document counts for Step 1 badge
-  const totalWajibDocs = docsSummary
-    ? docsSummary.pengajuan.total + docsSummary.akad.total
-    : 0;
-  const verifiedWajibDocs = docsSummary
-    ? docsSummary.pengajuan.done + docsSummary.akad.done
-    : 0;
-  const hasMissingAkadDocs = docsSummary
-    ? docsSummary.missingForAkad.length > 0
-    : false;
-
   const currentViewStepDef =
     steps.find((s) => s.id === viewStep) || steps[0];
 
   return (
-    <div className="bg-white rounded-xl border border-mist p-3.5 sm:p-5 shadow-2xs">
-      {/* ─── DESKTOP STEPPER (>= md) ─── */}
+    <nav
+      aria-label="Tahapan Transaksi"
+      className="bg-white rounded-xl border border-mist p-3.5 sm:p-5 shadow-2xs select-none"
+    >
+      {/* ─── DESKTOP STEPPER (≥ md) ─── */}
       <div className="hidden md:flex items-center justify-between gap-3">
         {steps.map((step, idx) => {
           const status = getStepStatus(
@@ -55,13 +47,6 @@ export function TransaksiStepper({
           const isSelected = viewStep === step.id;
           const isClickable = status !== "terkunci";
 
-          let stepHint = "";
-          if (step.id === "akad-bast" && status === "terkunci") {
-            stepHint = "Terbuka setelah akad dicatat";
-          } else if (status === "terkunci") {
-            stepHint = "Selesaikan tahap sebelumnya";
-          }
-
           return (
             <React.Fragment key={step.id}>
               {/* Step item button */}
@@ -71,77 +56,67 @@ export function TransaksiStepper({
                 disabled={!isClickable}
                 aria-current={isSelected ? "step" : undefined}
                 aria-disabled={!isClickable}
-                title={stepHint || step.label}
-                className={`flex items-center gap-3 text-left p-2 rounded-lg transition-all select-none min-h-[48px] ${
+                aria-label={`Langkah ${step.stepNumber}: ${step.label} (${status === "selesai" ? "Selesai" : status === "aktif" ? "Sedang Berjalan" : "Belum"})`}
+                className={cn(
+                  "flex items-center gap-3 text-left p-2 rounded-xl transition-all min-h-[48px]",
                   isClickable
-                    ? "cursor-pointer hover:bg-bone/60"
-                    : "cursor-not-allowed opacity-60"
-                } ${isSelected ? "ring-1 ring-deep-teal/40 bg-teal-50/40" : ""}`}
+                    ? "cursor-pointer hover:bg-bone/70 active:scale-[0.99]"
+                    : "cursor-not-allowed opacity-50",
+                  isSelected && "ring-1 ring-deep-teal/40 bg-teal-50/50"
+                )}
               >
-                {/* Step circle / indicator */}
-                <div className="relative shrink-0">
+                {/* 3 Status Visual Badge: Selesai (✓), Sekarang (●), Belum (○) */}
+                <div className="shrink-0">
                   <div
-                    className={`w-9 h-9 rounded-full flex items-center justify-center font-mono font-bold text-xs transition-colors ${
+                    className={cn(
+                      "w-10 h-10 rounded-full flex items-center justify-center font-mono font-bold text-xs transition-colors",
                       status === "selesai"
                         ? "bg-emerald-600 text-white shadow-2xs"
                         : status === "aktif"
-                        ? "bg-deep-teal text-white ring-4 ring-teal-50 shadow-2xs"
-                        : "bg-bone text-steel border border-mist"
-                    }`}
+                          ? "bg-deep-teal text-white ring-4 ring-teal-100 shadow-2xs"
+                          : "bg-bone text-steel border border-mist"
+                    )}
                   >
                     {status === "selesai" ? (
-                      <Check className="w-4 h-4 stroke-[2.5]" />
-                    ) : status === "terkunci" ? (
-                      <Lock className="w-3.5 h-3.5 text-steel" />
+                      <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
                     ) : (
                       step.stepNumber
                     )}
                   </div>
-
-                  {/* Amber dot for Step 1 if any AKAD-gate docs are still missing */}
-                  {step.id === "pemberkasan" && hasMissingAkadDocs && (
-                    <span
-                      title="Terdapat berkas menyusul yang belum lengkap sebelum Akad"
-                      className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white"
-                    />
-                  )}
                 </div>
 
                 {/* Step labels */}
-                <div className="min-w-0">
+                <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-1.5">
                     <span
-                      className={`text-xs sm:text-sm font-semibold truncate ${
+                      className={cn(
+                        "text-xs sm:text-sm font-semibold truncate",
                         isSelected
                           ? "text-deep-teal font-bold"
                           : status === "terkunci"
-                          ? "text-steel"
-                          : "text-carbon-ink"
-                      }`}
+                            ? "text-steel"
+                            : "text-carbon-ink"
+                      )}
                     >
                       {step.label}
                     </span>
-
-                    {/* Step 1 doc counter badge */}
-                    {step.id === "pemberkasan" && totalWajibDocs > 0 && (
-                      <span
-                        className={`text-[10px] font-mono px-1.5 py-0.2 rounded font-semibold border ${
-                          hasMissingAkadDocs
-                            ? "bg-amber-50 text-amber-700 border-amber-200"
-                            : "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        }`}
-                      >
-                        {verifiedWajibDocs}/{totalWajibDocs}
-                      </span>
-                    )}
                   </div>
 
-                  <span className="block text-[11px] text-slate truncate">
+                  <span
+                    className={cn(
+                      "block text-[11px] truncate",
+                      status === "selesai"
+                        ? "text-emerald-700 font-medium"
+                        : status === "aktif"
+                          ? "text-deep-teal font-semibold"
+                          : "text-slate"
+                    )}
+                  >
                     {status === "selesai"
                       ? "Selesai"
                       : status === "aktif"
-                      ? "Tahap Aktif"
-                      : stepHint || "Terkunci"}
+                        ? "Sedang Berjalan"
+                        : "Belum"}
                   </span>
                 </div>
               </button>
@@ -149,9 +124,10 @@ export function TransaksiStepper({
               {/* Connector line */}
               {idx < steps.length - 1 && (
                 <div
-                  className={`flex-1 h-0.5 mx-2 rounded transition-colors ${
+                  className={cn(
+                    "flex-1 h-0.5 rounded transition-colors mx-2",
                     status === "selesai" ? "bg-emerald-500" : "bg-mist"
-                  }`}
+                  )}
                   aria-hidden="true"
                 />
               )}
@@ -161,10 +137,10 @@ export function TransaksiStepper({
       </div>
 
       {/* ─── MOBILE STEPPER (< md) ─── */}
-      <div className="md:hidden space-y-2.5">
-        <div className="flex items-center justify-between">
-          {/* Row of numbered steps */}
-          <div className="flex items-center gap-2">
+      <div className="md:hidden space-y-3">
+        {/* Row of numbered steps with touch target ≥ 44px */}
+        <div className="flex items-center justify-center">
+          <div className="flex items-center gap-1 sm:gap-2">
             {steps.map((step, idx) => {
               const status = getStepStatus(
                 step.id,
@@ -181,40 +157,32 @@ export function TransaksiStepper({
                     onClick={() => isClickable && onSelectStep(step.id)}
                     disabled={!isClickable}
                     aria-current={isSelected ? "step" : undefined}
-                    aria-label={`Langkah ${step.stepNumber}: ${step.label} (${status})`}
-                    className={`relative w-8 h-8 rounded-full flex items-center justify-center font-mono font-bold text-xs transition-all ${
+                    aria-disabled={!isClickable}
+                    aria-label={`Langkah ${step.stepNumber}: ${step.label} (${status === "selesai" ? "Selesai" : status === "aktif" ? "Sedang Berjalan" : "Belum"})`}
+                    className={cn(
+                      "relative w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center font-mono font-bold text-xs transition-all cursor-pointer",
                       status === "selesai"
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-emerald-600 text-white shadow-2xs"
                         : status === "aktif"
-                        ? "bg-deep-teal text-white ring-3 ring-teal-100"
-                        : "bg-bone text-steel border border-mist"
-                    } ${
-                      isSelected
-                        ? "scale-105 shadow-sm"
-                        : isClickable
-                        ? "opacity-90"
-                        : "opacity-50 cursor-not-allowed"
-                    }`}
+                          ? "bg-deep-teal text-white ring-4 ring-teal-100 shadow-2xs"
+                          : "bg-bone text-steel border border-mist",
+                      isSelected && "scale-105 ring-2 ring-deep-teal",
+                      !isClickable && "opacity-45 cursor-not-allowed"
+                    )}
                   >
                     {status === "selesai" ? (
-                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                    ) : status === "terkunci" ? (
-                      <Lock className="w-3 h-3 text-steel" />
+                      <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
                     ) : (
                       step.stepNumber
-                    )}
-
-                    {/* Amber dot for Step 1 */}
-                    {step.id === "pemberkasan" && hasMissingAkadDocs && (
-                      <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-500 ring-1.5 ring-white" />
                     )}
                   </button>
 
                   {idx < steps.length - 1 && (
                     <div
-                      className={`w-4 h-0.5 rounded ${
+                      className={cn(
+                        "w-5 sm:w-8 h-0.5 rounded transition-colors",
                         status === "selesai" ? "bg-emerald-500" : "bg-mist"
-                      }`}
+                      )}
                       aria-hidden="true"
                     />
                   )}
@@ -223,39 +191,39 @@ export function TransaksiStepper({
             })}
           </div>
 
-          {/* Step 1 badge counter for mobile */}
-          {totalWajibDocs > 0 && (
-            <span
-              className={`text-[11px] font-mono px-2 py-0.5 rounded font-semibold border ${
-                hasMissingAkadDocs
-                  ? "bg-amber-50 text-amber-700 border-amber-200"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
-              }`}
-            >
-              Berkas: {verifiedWajibDocs}/{totalWajibDocs}
-            </span>
-          )}
+          {/* Badge Status Langkah Aktif di Mobile */}
+          {/* <span
+            className={cn(
+              "px-2.5 py-1 rounded-full text-[11px] font-semibold border",
+              viewStep === activeStep
+                ? "bg-teal-50 text-deep-teal border-teal-200"
+                : "bg-emerald-50 text-emerald-800 border-emerald-200"
+            )}
+          >
+            {viewStep === activeStep ? "Sedang Berjalan" : "Selesai"}
+          </span> */}
         </div>
 
-        {/* Selected step label display on mobile */}
-        <div className="flex items-center justify-between text-xs pt-1 border-t border-mist/50">
-          <div className="flex items-center gap-1.5">
+        {/* Selected step label bar on mobile */}
+        <div className="flex items-center justify-between text-xs pt-2 border-t border-mist/60">
+          <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-slate font-medium">Langkah {currentViewStepDef.stepNumber}:</span>
-            <span className="font-bold text-carbon-ink">
+            <span className="font-bold text-carbon-ink truncate">
               {currentViewStepDef.label}
             </span>
           </div>
 
-          <span className="text-[11px] text-slate font-medium">
-            {viewStep === activeStep ? (
-              <span className="text-deep-teal font-semibold">Tahap Berjalan</span>
-            ) : (
-              <span>Pratinjau Langkah</span>
-            )}
-          </span>
+          {viewStep !== activeStep && (
+            <button
+              type="button"
+              onClick={() => onSelectStep(activeStep)}
+              className="text-[11px] font-semibold text-deep-teal hover:underline cursor-pointer shrink-0 ml-2"
+            >
+              Lihat Tahap Berjalan →
+            </button>
+          )}
         </div>
       </div>
-    </div>
+    </nav>
   );
 }
-

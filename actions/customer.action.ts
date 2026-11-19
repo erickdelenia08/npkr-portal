@@ -27,7 +27,7 @@ async function enforceCustomerAccessRole(allowManager = true): Promise<void> {
 
   const allowedRoles = allowManager
     ? ["ADMIN", "MANAGER", "DIRECTOR"]
-    : ["ADMIN", "DIRECTOR"];
+    : ["ADMIN"];
 
   if (!session || !userRole || !allowedRoles.includes(userRole)) {
     throw new Error(
@@ -222,7 +222,7 @@ export async function getCustomerDetail(
 
 /**
  * 3. Update customer identity (Nama KTP, NIK, TTL, Alamat, No HP)
- * Only ADMIN and DIRECTOR are permitted to execute this mutation.
+ * Only ADMIN is permitted to execute this mutation. DIRECTOR has read-only access.
  */
 export async function updateCustomerIdentity(
   id: number,

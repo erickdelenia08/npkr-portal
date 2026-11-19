@@ -63,7 +63,7 @@ describe("Document Rules Matrix SSOT - Bank KPR Checklist", () => {
         "PAS_FOTO",
         "FOTO_TEMPAT_USAHA",
         "DENAH_LOKASI_USAHA",
-        "BUKU_TABUNGAN_BTN",
+        "BUKU_TABUNGAN",
         "REKENING_KORAN_USAHA_6BLN",
         "SURAT_PENAWARAN_RUMAH",
         "SURAT_LUNAS_UANG_MUKA",
@@ -81,7 +81,7 @@ describe("Document Rules Matrix SSOT - Bank KPR Checklist", () => {
       // Distinct keys for financial accounts
       expect(keys).toContain("REKENING_KORAN");
       expect(keys).toContain("REKENING_KORAN_USAHA_6BLN");
-      expect(keys).toContain("BUKU_TABUNGAN_BTN");
+      expect(keys).toContain("BUKU_TABUNGAN");
 
       // Developer / property docs included
       expect(keys).toContain("SURAT_PENAWARAN_RUMAH");
@@ -121,7 +121,7 @@ describe("Document Rules Matrix SSOT - Bank KPR Checklist", () => {
         "PAS_FOTO",
         "DENAH_LOKASI_KERJA",
         "FOTO_LOKASI_KERJA",
-        "BUKU_TABUNGAN_BTN",
+        "BUKU_TABUNGAN",
         "SURAT_PENAWARAN_RUMAH",
         "SURAT_LUNAS_UANG_MUKA",
         "BROSUR_SITEPLAN",

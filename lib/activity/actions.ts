@@ -33,6 +33,16 @@ export const ACTIVITY_ACTIONS = [
   "KPR_REJECTED",
   "KPR_BANK_SELECTED",
   "UNIT_TYPE_CHANGED",
+  "PEMOHON_ADDED",
+  "PEMOHON_UPDATED",
+  "PEMOHON_VERIFIED",
+  "PEMOHON_REPLACED",
+  "PEMBELI_CHANGED",
+  "UNIT_CHANGED",
+  "UNIT_SWAPPED",
+  "SPR_ISSUED",
+  "SPR_REPLACED",
+  "SPR_CANCELLED",
 ] as const;
 
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
@@ -57,12 +67,15 @@ export function getCategoryForEntity(entityType: ActivityEntity): ActivityCatego
       return "LEAD";
     case "TRANSAKSI":
     case "UNIT":
+    case "PEMOHON":
+    case "PEMBELI":
       return "TRANSAKSI";
     case "PEMBAYARAN":
     case "PENGAJUAN_KPR":
       return "KEUANGAN";
     case "DOKUMEN":
     case "BAST_ITEM":
+    case "SPR":
       return "DOKUMEN";
     default:
       return "TRANSAKSI";
@@ -77,7 +90,7 @@ export function getCategoryForAction(action: ActivityAction): ActivityCategory {
   if (action.startsWith("PAYMENT_") || action.startsWith("KPR_")) {
     return "KEUANGAN";
   }
-  if (action.startsWith("DOC_") || action.startsWith("BAST_ITEM_")) {
+  if (action.startsWith("DOC_") || action.startsWith("BAST_ITEM_") || action.startsWith("SPR_")) {
     return "DOKUMEN";
   }
   return "TRANSAKSI";

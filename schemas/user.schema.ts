@@ -1,7 +1,7 @@
 // schemas/user.schema.ts
 import { z } from "zod";
 
-export const userRoleEnum = z.enum(["MARKETING", "ADMIN", "MANAGER"]);
+export const userRoleEnum = z.enum(["MARKETING", "ADMIN", "MANAGER", "DIRECTOR"]);
 export type UserRole = z.infer<typeof userRoleEnum>;
 
 export const createUserSchema = z.object({

@@ -1,15 +1,8 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Check,
-  ChevronDown,
-  Info,
-  Loader2,
-  Lock,
-  Calendar,
-} from "lucide-react";
+import { Check, ChevronDown, Info, Loader2, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { verifyDokumenTransaksi } from "@/actions/transaksi.action";
 import {
@@ -31,528 +24,622 @@ export interface DocumentChecklistProps {
   dokumenInfo?: DokumenInfoItem[];
   canEdit?: boolean;
   isReadOnlyState?: boolean;
+  pemohonTransaksiId?: number;
+  pengajuanId?: number;
   onDocsChanged?: (verifiedKeys: string[]) => void;
+  /** Lanjutan kalimat "sebelum ...", contoh: "diajukan ke bank". */
+  nextStepPhrase?: string;
 }
+
+// --------------------------------------------------
+// Helpers
+// --------------------------------------------------
+
+type Tier = "PEMOHON" | "BANK" | "TRANSAKSI";
+type FlagMap = Record<string, boolean>;
+
+const EMPTY_INFO: DokumenInfoItem[] = [];
+
+const tierOf = (doc: DocumentRuleItem): Tier =>
+  (doc.tier as Tier | undefined) || "TRANSAKSI";
+
+const uniqueKeyOf = (doc: {
+  key: string;
+  uniqueKey?: string;
+  pengajuanId?: number;
+}) => doc.uniqueKey || (doc.pengajuanId ? `${doc.key}_${doc.pengajuanId}` : doc.key);
+
+// Dokumen tier BANK hanya memakai key unik per pengajuan; tier lain juga memakai key biasa.
+const keysOf = (doc: DocumentRuleItem): string[] => {
+  const unique = uniqueKeyOf(doc);
+  return tierOf(doc) === "BANK" ? [unique] : Array.from(new Set([unique, doc.key]));
+};
+
+const isDone = (doc: DocumentRuleItem, set: Set<string>): boolean =>
+  tierOf(doc) === "BANK"
+    ? set.has(uniqueKeyOf(doc))
+    : set.has(uniqueKeyOf(doc)) || set.has(doc.key);
+
+const buildDatesMap = (items: DokumenInfoItem[]) => {
+  const map: Record<string, string | null> = {};
+  for (const item of items) map[item.jenis] = item.diterima_at;
+  return map;
+};
+
+const setFlag = (
+  setter: React.Dispatch<React.SetStateAction<FlagMap>>,
+  keys: string[],
+  value: boolean
+) =>
+  setter((prev) => {
+    const next = { ...prev };
+    for (const k of keys) next[k] = value;
+    return next;
+  });
+
+const formatDateId = (iso: string): string => {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(y, m - 1, d)));
+};
+
+const openDatePicker = (event: React.MouseEvent<HTMLInputElement>) => {
+  const input = event.currentTarget as HTMLInputElement & {
+    showPicker?: () => void;
+  };
+  try {
+    input.showPicker?.();
+  } catch {
+    // Browser tanpa showPicker: input tetap bisa dipakai secara native.
+  }
+};
+
+// --------------------------------------------------
+// Row
+// --------------------------------------------------
+
+interface DocumentRowProps {
+  doc: DocumentRuleItem;
+  checked: boolean;
+  saving: boolean;
+  saved: boolean;
+  date: string;
+  interactive: boolean;
+  infoOpen: boolean;
+  today: string;
+  onToggle: () => void;
+  onToggleInfo: () => void;
+  onDateChange: (value: string) => void;
+}
+
+function DocumentRow({
+  doc,
+  checked,
+  saving,
+  saved,
+  date,
+  interactive,
+  infoOpen,
+  today,
+  onToggle,
+  onToggleInfo,
+  onDateChange,
+}: DocumentRowProps) {
+  const inputId = `doc-${uniqueKeyOf(doc)}`;
+
+  // Berkas wajib tidak diberi label; hanya pengecualian yang ditandai.
+  const note = checked
+    ? null
+    : doc.gate === "AKAD"
+      ? "Boleh menyusul, wajib sebelum akad"
+      : doc.gate === "PENGAJUAN"
+        ? null
+        : "Tidak wajib";
+
+  return (
+    <li>
+      <div className="flex items-start">
+        <label
+          htmlFor={inputId}
+          className={`flex min-w-0 flex-1 items-start gap-3 pl-4 pr-2 pt-3.5 ${checked ? "pb-1" : "pb-3.5"
+            } ${interactive ? "cursor-pointer" : "cursor-not-allowed"}`}
+        >
+          <input
+            id={inputId}
+            type="checkbox"
+            checked={checked}
+            disabled={!interactive || saving}
+            onChange={onToggle}
+            className="mt-0.5 size-5 shrink-0 rounded border-mist accent-deep-teal disabled:cursor-not-allowed"
+          />
+          <span className="min-w-0">
+            <span
+              className={`block text-xs md:text-sm leading-snug ${checked ? "text-slate" : "text-carbon-ink"
+                }`}
+            >
+              {doc.label}
+            </span>
+            {note && (
+              <span
+                className={`mt-0.5 block text-[10px] md:text-xs ${doc.gate === "AKAD" ? "text-amber-700" : "text-slate"
+                  }`}
+              >
+                {note}
+              </span>
+            )}
+          </span>
+        </label>
+
+        <div className="flex shrink-0 items-center gap-1 pr-2 pt-1.5">
+          {saving && (
+            <Loader2
+              role="status"
+              aria-label="Menyimpan"
+              className="size-4 animate-spin text-slate"
+            />
+          )}
+          {saved && !saving && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1 text-xs text-emerald-700"
+            >
+              <Check className="size-3.5" aria-hidden />
+              <span className="sr-only sm:not-sr-only">Tersimpan</span>
+            </span>
+          )}
+          {doc.description && (
+            <button
+              type="button"
+              onClick={onToggleInfo}
+              aria-expanded={infoOpen}
+              aria-label={`Keterangan: ${doc.label}`}
+              className="flex size-10 items-center justify-center rounded-lg text-slate hover:bg-bone hover:text-deep-teal focus-visible:outline-2 focus-visible:outline-deep-teal"
+            >
+              <Info className="size-4" aria-hidden />
+            </button>
+          )}
+        </div>
+      </div>
+      {/* 
+      {checked && (
+        <div className="flex items-center gap-1 pb-3 pl-12 pr-4 text-xs text-slate">
+          <span>Diterima {formatDateId(date)}</span>
+          {interactive && (
+            <label className="relative inline-flex min-h-8 cursor-pointer items-center px-1.5 font-medium text-deep-teal underline underline-offset-2">
+              Ubah
+              <input
+                type="date"
+                max={today}
+                value={date}
+                disabled={saving}
+                aria-label={`Tanggal ${doc.label} diterima`}
+                onChange={(e) => onDateChange(e.target.value)}
+                onClick={openDatePicker}
+                className="absolute inset-0 size-full cursor-pointer opacity-0"
+              />
+            </label>
+          )}
+        </div>
+      )} */}
+
+      {infoOpen && doc.description && (
+        <p className="mb-3 ml-12 mr-4 rounded-lg bg-bone px-3 py-2 text-xs leading-relaxed text-graphite">
+          {doc.description}
+        </p>
+      )}
+    </li>
+  );
+}
+
+// --------------------------------------------------
+// Checklist
+// --------------------------------------------------
 
 export function DocumentChecklist({
   transaksiId,
   documents,
   verifiedKeys: initialVerifiedKeys,
-  dokumenInfo = [],
+  dokumenInfo = EMPTY_INFO,
   canEdit = true,
   isReadOnlyState = false,
+  pemohonTransaksiId,
   onDocsChanged,
+  nextStepPhrase = "lanjut ke tahap berikutnya",
 }: DocumentChecklistProps) {
   const router = useRouter();
+  const baseId = useId();
+  const today = todayWIB();
+  const isInteractive = canEdit && !isReadOnlyState;
 
-  // Optimistic verified keys set
   const [verifiedSet, setVerifiedSet] = useState<Set<string>>(
     () => new Set(initialVerifiedKeys)
   );
+  const [datesMap, setDatesMap] = useState<Record<string, string | null>>(() =>
+    buildDatesMap(dokumenInfo)
+  );
+  const [savingKeys, setSavingKeys] = useState<FlagMap>({});
+  const [savedKeys, setSavedKeys] = useState<FlagMap>({});
+  const [filter, setFilter] = useState<"ALL" | "UNVERIFIED">("ALL");
+  const [infoOpen, setInfoOpen] = useState<FlagMap>({});
 
-  // Optimistic date mapping
-  const [datesMap, setDatesMap] = useState<Record<string, string | null>>(() => {
-    const map: Record<string, string | null> = {};
-    for (const info of dokumenInfo) {
-      map[info.jenis] = info.diterima_at;
-    }
-    return map;
+  const pendingRef = useRef(0);
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onDocsChangedRef = useRef(onDocsChanged);
+  const verifiedRef = useRef(verifiedSet);
+
+  useEffect(() => {
+    onDocsChangedRef.current = onDocsChanged;
+    verifiedRef.current = verifiedSet;
   });
 
-  // Track saving and saved states per document key
-  const [savingKeys, setSavingKeys] = useState<Record<string, boolean>>({});
-  const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
-
-  // Filter: ALL vs UNVERIFIED
-  const [filter, setFilter] = useState<"ALL" | "UNVERIFIED">("ALL");
-
-  // Descriptions expanded
-  const [expandedInfo, setExpandedInfo] = useState<Record<string, boolean>>({});
-
-  // Sync with prop updates if initialVerifiedKeys changes from outside
+  // Sinkron dari server hanya saat tidak ada simpanan yang masih berjalan,
+  // supaya centang yang baru diketuk tidak "berkedip" kembali.
   useEffect(() => {
+    if (pendingRef.current > 0) return;
     setVerifiedSet(new Set(initialVerifiedKeys));
   }, [initialVerifiedKeys]);
 
   useEffect(() => {
-    const map: Record<string, string | null> = {};
-    for (const info of dokumenInfo) {
-      map[info.jenis] = info.diterima_at;
-    }
-    setDatesMap(map);
+    if (pendingRef.current > 0) return;
+    setDatesMap(buildDatesMap(dokumenInfo));
   }, [dokumenInfo]);
 
-  // Serialized request queue to prevent race conditions during fast tapping
-  const requestQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Beri tahu induk (di effect, bukan di dalam state updater).
+  useEffect(() => {
+    onDocsChangedRef.current?.(Array.from(verifiedSet));
+  }, [verifiedSet]);
 
-  const isInteractive = canEdit && !isReadOnlyState;
-
-  // Grouping documents
-  const groupedDocs = useMemo(() => {
-    const groups: Record<string, DocumentRuleItem[]> = {};
+  // ── Grup ──
+  const groups = useMemo(() => {
+    const map = new Map<string, DocumentRuleItem[]>();
     for (const doc of documents) {
-      const g = doc.group || "Dokumen Lainnya";
-      if (!groups[g]) groups[g] = [];
-      groups[g].push(doc);
+      const name = doc.group || "Dokumen Lainnya";
+      if (!map.has(name)) map.set(name, []);
+      map.get(name)!.push(doc);
     }
-    return groups;
+    return Array.from(map, ([name, items]) => ({ name, items }));
   }, [documents]);
 
-  // Initial open accordions: open if any required item is not verified
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
-    const init: Record<string, boolean> = {};
-    for (const [groupName, items] of Object.entries(groupedDocs)) {
-      const hasMissingRequired = items.some(
-        (doc) =>
-          doc.required &&
-          !initialVerifiedKeys.includes(doc.key)
-      );
-      init[groupName] = hasMissingRequired;
+  // Grup yang masih ada berkas wajib kosong terbuka di awal. Nilainya dibekukan
+  // supaya grup tidak menutup sendiri saat berkas terakhir dicentang.
+  const [openGroups, setOpenGroups] = useState<FlagMap>(() => {
+    const initial: FlagMap = {};
+    const set = new Set(initialVerifiedKeys);
+    for (const g of groups) {
+      initial[g.name] = g.items.some((d) => d.required && !isDone(d, set));
     }
-    return init;
+    return initial;
   });
 
-  const toggleGroup = (groupName: string) => {
-    setOpenGroups((prev) => ({
-      ...prev,
-      [groupName]: !prev[groupName],
-    }));
-  };
+  useEffect(() => {
+    setOpenGroups((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const g of groups) {
+        if (!(g.name in next)) {
+          next[g.name] = g.items.some(
+            (d) => d.required && !isDone(d, verifiedRef.current)
+          );
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [groups]);
 
-  const toggleInfo = (key: string) => {
-    setExpandedInfo((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
-  };
-
-  // Debounced router refresh after bursts
-  const scheduleDebouncedRefresh = () => {
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-    }
-    debounceTimerRef.current = setTimeout(() => {
-      router.refresh();
-    }, 1200);
-  };
-
-  // Perform serialized document toggle
-  const handleToggle = (doc: DocumentRuleItem) => {
-    if (!isInteractive) return;
-
-    const currentlyChecked = verifiedSet.has(doc.key);
-    const nextChecked = !currentlyChecked;
-
-    // 1. Optimistic UI update
+  // ── Penyimpanan ──
+  const updateVerified = (keys: string[], checked: boolean) =>
     setVerifiedSet((prev) => {
       const next = new Set(prev);
-      if (nextChecked) {
-        next.add(doc.key);
-      } else {
-        next.delete(doc.key);
+      for (const k of keys) {
+        if (checked) next.add(k);
+        else next.delete(k);
       }
-      onDocsChanged?.(Array.from(next));
       return next;
     });
 
-    const targetDate = nextChecked
-      ? datesMap[doc.key] || todayWIB()
-      : null;
+  const updateDates = (keys: string[], value: string | null) =>
+    setDatesMap((prev) => {
+      const next = { ...prev };
+      for (const k of keys) next[k] = value;
+      return next;
+    });
 
-    setDatesMap((prev) => ({
-      ...prev,
-      [doc.key]: targetDate,
-    }));
+  const scheduleRefresh = () => {
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => router.refresh(), 1200);
+  };
 
-    setSavingKeys((prev) => ({ ...prev, [doc.key]: true }));
+  const persist = (
+    doc: DocumentRuleItem,
+    payload: { checked: boolean; date: string | null },
+    rollback: () => void,
+    fallbackMessage: string
+  ) => {
+    const tier = tierOf(doc);
+    const keys = keysOf(doc);
 
-    // 2. Queue server mutation
-    requestQueueRef.current = requestQueueRef.current
-      .then(async () => {
+    pendingRef.current += 1;
+    queueRef.current = queueRef.current.then(async () => {
+      try {
         const res = await verifyDokumenTransaksi({
           transaksiId,
           jenis: doc.key as JenisDokumen,
-          status: nextChecked ? "LENGKAP" : "BELUM_LENGKAP",
-          diterimaAt: targetDate,
+          status: payload.checked ? "SUDAH" : "BELUM",
+          tier,
+          pemohonId: tier === "PEMOHON" ? pemohonTransaksiId : undefined,
+          pengajuanId: tier === "BANK" ? doc.pengajuanId : undefined,
+          diterimaAt: payload.date,
         });
+        if (!res.success) throw new Error(res.error || fallbackMessage);
 
-        if (!res.success) {
-          throw new Error(res.error || "Gagal memperbarui checklist dokumen.");
-        }
-
-        // On success: show subtle saved indicator
-        setSavingKeys((prev) => ({ ...prev, [doc.key]: false }));
-        setSavedKeys((prev) => ({ ...prev, [doc.key]: true }));
-        setTimeout(() => {
-          setSavedKeys((prev) => ({ ...prev, [doc.key]: false }));
-        }, 1800);
-
-        scheduleDebouncedRefresh();
-      })
-      .catch((err: unknown) => {
-        // Rollback only this row
-        setVerifiedSet((prev) => {
-          const next = new Set(prev);
-          if (currentlyChecked) {
-            next.add(doc.key);
-          } else {
-            next.delete(doc.key);
-          }
-          onDocsChanged?.(Array.from(next));
-          return next;
-        });
-
-        setDatesMap((prev) => ({
-          ...prev,
-          [doc.key]: currentlyChecked ? prev[doc.key] : null,
-        }));
-
-        setSavingKeys((prev) => ({ ...prev, [doc.key]: false }));
-        toast.error(
-          err instanceof Error
-            ? err.message
-            : "Gagal menyimpan perubahan dokumen."
-        );
-      });
+        setFlag(setSavingKeys, keys, false);
+        setFlag(setSavedKeys, keys, true);
+        window.setTimeout(() => setFlag(setSavedKeys, keys, false), 1800);
+        scheduleRefresh();
+      } catch (err) {
+        rollback();
+        setFlag(setSavingKeys, keys, false);
+        toast.error(err instanceof Error ? err.message : fallbackMessage);
+      } finally {
+        pendingRef.current -= 1;
+      }
+    });
   };
 
-  // Handle date change for verified document
-  const handleDateChange = (docKey: string, newDate: string) => {
-    if (!isInteractive || !verifiedSet.has(docKey)) return;
-
-    const oldDate = datesMap[docKey];
-    setDatesMap((prev) => ({ ...prev, [docKey]: newDate }));
-    setSavingKeys((prev) => ({ ...prev, [docKey]: true }));
-
-    requestQueueRef.current = requestQueueRef.current
-      .then(async () => {
-        const res = await verifyDokumenTransaksi({
-          transaksiId,
-          jenis: docKey as JenisDokumen,
-          status: "LENGKAP",
-          diterimaAt: newDate || todayWIB(),
-        });
-
-        if (!res.success) {
-          throw new Error(res.error || "Gagal memperbarui tanggal diterima.");
-        }
-
-        setSavingKeys((prev) => ({ ...prev, [docKey]: false }));
-        setSavedKeys((prev) => ({ ...prev, [docKey]: true }));
-        setTimeout(() => {
-          setSavedKeys((prev) => ({ ...prev, [docKey]: false }));
-        }, 1800);
-
-        scheduleDebouncedRefresh();
-      })
-      .catch((err: unknown) => {
-        setDatesMap((prev) => ({ ...prev, [docKey]: oldDate }));
-        setSavingKeys((prev) => ({ ...prev, [docKey]: false }));
-        toast.error(
-          err instanceof Error
-            ? err.message
-            : "Gagal menyimpan tanggal dokumen."
-        );
-      });
+  const guardBankDoc = (doc: DocumentRuleItem): boolean => {
+    if (tierOf(doc) === "BANK" && !doc.pengajuanId) {
+      toast.error("Berkas bank baru bisa dicentang setelah pengajuan ke bank dibuat.");
+      return false;
+    }
+    return true;
   };
 
-  // Compute live summary
-  const currentSummary = useMemo(() => {
-    return summarizeDocuments(documents, Array.from(verifiedSet));
-  }, [documents, verifiedSet]);
+  const toggleDoc = (doc: DocumentRuleItem) => {
+    if (!isInteractive || !guardBankDoc(doc)) return;
 
-  const today = todayWIB();
+    const keys = keysOf(doc);
+    const itemKey = uniqueKeyOf(doc);
+    const wasChecked = isDone(doc, verifiedSet);
+    const nextChecked = !wasChecked;
+    const previousDate =
+      datesMap[itemKey] ||
+      (tierOf(doc) !== "BANK" ? datesMap[doc.key] : null) ||
+      null;
+    const nextDate = nextChecked ? previousDate || today : null;
+
+    updateVerified(keys, nextChecked);
+    updateDates(keys, nextDate);
+    setFlag(setSavingKeys, keys, true);
+
+    persist(
+      doc,
+      { checked: nextChecked, date: nextDate },
+      () => {
+        updateVerified(keys, wasChecked);
+        updateDates(keys, wasChecked ? previousDate : null);
+      },
+      "Gagal menyimpan perubahan berkas."
+    );
+  };
+
+  const changeDate = (doc: DocumentRuleItem, newDate: string) => {
+    if (!isInteractive || !newDate || !guardBankDoc(doc)) return;
+    if (!isDone(doc, verifiedSet)) return;
+
+    const keys = keysOf(doc);
+    const itemKey = uniqueKeyOf(doc);
+    const previousDate =
+      datesMap[itemKey] ||
+      (tierOf(doc) !== "BANK" ? datesMap[doc.key] : null) ||
+      null;
+
+    updateDates(keys, newDate);
+    setFlag(setSavingKeys, keys, true);
+
+    persist(
+      doc,
+      { checked: true, date: newDate },
+      () => updateDates(keys, previousDate),
+      "Gagal menyimpan tanggal diterima."
+    );
+  };
+
+  // ── Ringkasan ──
+  const summary = useMemo(
+    () => summarizeDocuments(documents, Array.from(verifiedSet)),
+    [documents, verifiedSet]
+  );
+  const notDoneCount = documents.filter((d) => !isDone(d, verifiedSet)).length;
+
+  const wajibDone = summary.pengajuan.done;
+  const wajibTotal = summary.pengajuan.total;
+  const wajibComplete = wajibDone >= wajibTotal;
+  const percent = wajibTotal === 0 ? 100 : Math.round((wajibDone / wajibTotal) * 100);
+
+  if (documents.length === 0) {
+    return (
+      <p className="rounded-xl border border-mist bg-white p-4 text-sm text-slate">
+        Belum ada daftar berkas untuk transaksi ini.
+      </p>
+    );
+  }
 
   return (
-    <div className="space-y-4">
-      {/* ─── Top Counters & Filters Bar ─── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 rounded-lg bg-bone/40 border border-mist">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <span className="font-semibold text-carbon-ink">
-            Wajib Pengajuan:{" "}
-            <strong
-              className={`font-mono font-bold ${
-                currentSummary.pengajuan.done === currentSummary.pengajuan.total
-                  ? "text-emerald-700"
-                  : "text-rose-600"
-              }`}
-            >
-              {currentSummary.pengajuan.done}/{currentSummary.pengajuan.total}
-            </strong>
-          </span>
-          <span className="text-mist">•</span>
-          <span className="text-slate font-medium">
-            Sebelum Akad:{" "}
-            <strong
-              className={`font-mono font-bold ${
-                currentSummary.akad.done === currentSummary.akad.total
-                  ? "text-emerald-700"
-                  : "text-amber-600"
-              }`}
-            >
-              {currentSummary.akad.done}/{currentSummary.akad.total}
-            </strong>
-          </span>
-          {currentSummary.opsional.total > 0 && (
-            <>
-              <span className="text-mist">•</span>
-              <span className="text-slate">
-                Opsional:{" "}
-                <strong className="font-mono text-slate font-semibold">
-                  {currentSummary.opsional.done}/{currentSummary.opsional.total}
-                </strong>
-              </span>
-            </>
-          )}
+    <div className="overflow-hidden rounded-xl border border-mist bg-white">
+      {/* Ringkasan */}
+      <div className="space-y-3 p-4">
+        <div>
+          <div className="flex items-baseline justify-between gap-3">
+            <h4 className="text-sm font-semibold text-carbon-ink">Berkas wajib</h4>
+            <span className="text-xs md:text-sm text-carbon-ink">
+              {wajibDone} dari {wajibTotal}
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Kelengkapan berkas wajib"
+            aria-valuemin={0}
+            aria-valuemax={wajibTotal}
+            aria-valuenow={wajibDone}
+            className="mt-2 h-1.5 overflow-hidden rounded-full bg-bone"
+          >
+            <div
+              className={`h-full rounded-full transition-[width] duration-300 ${wajibComplete ? "bg-emerald-600" : "bg-deep-teal"
+                }`}
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-slate">
+            {wajibComplete
+              ? "Semua berkas wajib sudah lengkap."
+              : `Lengkapi ${wajibTotal - wajibDone} berkas lagi sebelum ${nextStepPhrase}.`}
+          </p>
         </div>
 
-        {/* Filter chips (Order remains stable!) */}
-        <div className="flex items-center gap-1.5 self-start sm:self-auto shrink-0">
-          <button
-            type="button"
-            onClick={() => setFilter("ALL")}
-            className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer select-none ${
-              filter === "ALL"
-                ? "bg-carbon-ink text-white shadow-2xs"
-                : "bg-white text-slate hover:text-carbon-ink border border-mist"
-            }`}
-          >
-            Semua
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilter("UNVERIFIED")}
-            className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer select-none ${
-              filter === "UNVERIFIED"
-                ? "bg-carbon-ink text-white shadow-2xs"
-                : "bg-white text-slate hover:text-carbon-ink border border-mist"
-            }`}
-          >
-            Belum Lengkap
-          </button>
-        </div>
+        {summary.akad.total > 0 && (
+          <p className="text-xs leading-relaxed text-slate">
+            <span className="font-medium text-carbon-ink">Boleh menyusul:</span>{" "}
+            {summary.akad.done} dari {summary.akad.total} lengkap. Wajib lengkap sebelum akad.
+          </p>
+        )}
       </div>
 
-      {/* Read-only notification if applicable */}
       {!isInteractive && (
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-md bg-bone text-slate text-xs border border-mist">
-          <Lock className="w-3.5 h-3.5 text-steel shrink-0" />
+        <div className="flex items-center gap-2 border-t border-mist bg-bone px-4 py-2.5 text-xs text-slate">
+          <Lock className="size-3.5 shrink-0" aria-hidden />
           <span>
             {isReadOnlyState
-              ? "Checklist dokumen terkunci (transaksi telah selesai / dibatalkan)."
-              : "Mode hanya baca: Anda tidak memiliki hak edit checklist dokumen."}
+              ? "Berkas terkunci karena transaksi sudah selesai atau dibatalkan."
+              : "Anda hanya bisa melihat berkas. Hanya PIC atau admin yang bisa mengubahnya."}
           </span>
         </div>
       )}
 
-      {/* ─── Group Accordions ─── */}
-      <div className="space-y-3">
-        {Object.entries(groupedDocs).map(([groupName, items]) => {
-          // Count in this group
-          const totalInGroup = items.length;
-          const doneInGroup = items.filter((d) =>
-            verifiedSet.has(d.key)
-          ).length;
-          const isGroupComplete = totalInGroup > 0 && doneInGroup === totalInGroup;
-
-          // Apply filter without altering row order
-          const visibleItems = items.filter((d) => {
-            if (filter === "UNVERIFIED") {
-              return !verifiedSet.has(d.key);
-            }
-            return true;
-          });
-
-          if (visibleItems.length === 0 && filter === "UNVERIFIED") {
-            return null;
-          }
-
-          const isOpen = Boolean(openGroups[groupName]);
-
-          return (
-            <div
-              key={groupName}
-              className="rounded-lg border border-mist bg-white shadow-2xs overflow-hidden"
+      {/* Filter */}
+      <div className="border-t border-mist px-4 py-2.5">
+        <div
+          role="group"
+          aria-label="Filter berkas"
+          className="inline-flex rounded-lg bg-bone p-0.5 text-xs font-medium"
+        >
+          {(
+            [
+              { id: "ALL", label: "Semua" },
+              {
+                id: "UNVERIFIED",
+                label: `Belum lengkap${notDoneCount > 0 ? ` (${notDoneCount})` : ""}`,
+              },
+            ] as const
+          ).map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={filter === option.id}
+              onClick={() => setFilter(option.id)}
+              className={`min-h-9 rounded-md px-3 transition-colors focus-visible:outline-2 focus-visible:outline-deep-teal ${filter === option.id
+                ? "bg-white text-carbon-ink shadow-2xs"
+                : "text-slate hover:text-carbon-ink"
+                }`}
             >
-              {/* Group Header Button */}
-              <button
-                type="button"
-                onClick={() => toggleGroup(groupName)}
-                aria-expanded={isOpen}
-                className="w-full px-4 py-3 bg-bone/30 hover:bg-bone/60 transition-colors flex items-center justify-between text-left cursor-pointer select-none min-h-[46px]"
-              >
-                <div className="flex items-center gap-2 min-w-0 pr-2">
-                  <span className="font-bold text-xs sm:text-sm text-carbon-ink tracking-tight truncate">
-                    {groupName}
-                  </span>
-                  <span
-                    className={`font-mono text-[11px] px-2 py-0.5 rounded-full font-semibold border ${
-                      isGroupComplete
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : "bg-bone text-slate border-mist"
-                    }`}
-                  >
-                    {isGroupComplete ? (
-                      <span className="inline-flex items-center gap-1">
-                        {doneInGroup}/{totalInGroup} ✓
-                      </span>
-                    ) : (
-                      `${doneInGroup}/${totalInGroup}`
-                    )}
-                  </span>
-                </div>
-
-                <div
-                  className={`p-1 rounded text-slate transition-transform duration-200 ${
-                    isOpen ? "rotate-180" : "rotate-0"
-                  }`}
-                >
-                  <ChevronDown className="w-4 h-4" />
-                </div>
-              </button>
-
-              {/* Group Items List */}
-              {isOpen && (
-                <div className="divide-y divide-mist/70 border-t border-mist/70">
-                  {visibleItems.map((doc) => {
-                    const isChecked = verifiedSet.has(doc.key);
-                    const isSaving = Boolean(savingKeys[doc.key]);
-                    const isSaved = Boolean(savedKeys[doc.key]);
-                    const showDesc = Boolean(expandedInfo[doc.key]);
-                    const docDate = datesMap[doc.key] || today;
-
-                    return (
-                      <div
-                        key={doc.key}
-                        className={`p-3 sm:px-4 transition-colors min-h-[50px] flex flex-col justify-center ${
-                          isChecked ? "bg-teal-50/20" : "hover:bg-bone/20"
-                        }`}
-                      >
-                        <div className="flex items-start sm:items-center justify-between gap-3">
-                          {/* Left: Checkbox + Label */}
-                          <div className="flex items-start gap-3 min-w-0 flex-1">
-                            <label
-                              className={`relative flex items-center justify-center w-5 h-5 rounded border mt-0.5 sm:mt-0 shrink-0 transition-all ${
-                                isInteractive
-                                  ? "cursor-pointer"
-                                  : "cursor-not-allowed opacity-60"
-                              } ${
-                                isChecked
-                                  ? "bg-deep-teal border-deep-teal text-white shadow-2xs"
-                                  : "bg-white border-mist hover:border-slate"
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                disabled={!isInteractive || isSaving}
-                                onChange={() => handleToggle(doc)}
-                                className="sr-only"
-                              />
-                              {isChecked && (
-                                <Check className="w-3.5 h-3.5 stroke-[3]" />
-                              )}
-                            </label>
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span
-                                  onClick={() => isInteractive && handleToggle(doc)}
-                                  className={`text-xs font-medium leading-snug cursor-pointer select-none ${
-                                    isChecked
-                                      ? "text-carbon-ink font-semibold"
-                                      : "text-graphite"
-                                  }`}
-                                >
-                                  {doc.label}
-                                </span>
-
-                                {/* Gate / Status Badges */}
-                                {isChecked ? (
-                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    Lengkap
-                                  </span>
-                                ) : doc.gate === "PENGAJUAN" ? (
-                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                                    Wajib Pengajuan
-                                  </span>
-                                ) : doc.gate === "AKAD" ? (
-                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                                    Menyusul sblm Akad
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-bone text-slate border border-mist">
-                                    Opsional
-                                  </span>
-                                )}
-
-                                {/* Description info button */}
-                                {doc.description && (
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleInfo(doc.key)}
-                                    aria-label="Info keterangan dokumen"
-                                    className="p-0.5 rounded text-slate hover:text-deep-teal transition-colors"
-                                  >
-                                    <Info className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Right: Date Input when Lengkap + Saving Indicator */}
-                          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto pt-0.5 sm:pt-0">
-                            {/* Saving / Saved subtle status */}
-                            {isSaving && (
-                              <span className="inline-flex items-center gap-1 text-[11px] text-slate">
-                                <Loader2 className="w-3 h-3 animate-spin text-deep-teal" />
-                                <span className="hidden sm:inline">Menyimpan...</span>
-                              </span>
-                            )}
-                            {isSaved && !isSaving && (
-                              <span className="text-[11px] font-medium text-emerald-600 animate-in fade-in duration-200">
-                                Tersimpan
-                              </span>
-                            )}
-
-                            {/* Received Date Picker when LENGKAP */}
-                            {isChecked && (
-                              <div className="flex items-center gap-1 bg-bone/60 border border-mist rounded px-1.5 py-0.5">
-                                <Calendar className="w-3 h-3 text-slate shrink-0" />
-                                <input
-                                  type="date"
-                                  max={today}
-                                  value={docDate}
-                                  disabled={!isInteractive || isSaving}
-                                  onChange={(e) =>
-                                    handleDateChange(doc.key, e.target.value)
-                                  }
-                                  className="text-[11px] font-mono bg-transparent text-carbon-ink outline-none cursor-pointer p-0 w-[104px] sm:w-[110px]"
-                                  title="Tanggal dokumen diterima fisik"
-                                />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Description toggle */}
-                        {showDesc && doc.description && (
-                          <div className="mt-2 text-[11px] text-slate bg-bone/50 p-2 rounded border border-mist/60 animate-in fade-in duration-150">
-                            {doc.description}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
+              {option.label}
+            </button>
+          ))}
+        </div>
       </div>
+
+      {/* Grup */}
+      {filter === "UNVERIFIED" && notDoneCount === 0 && (
+        <p className="border-t border-mist px-4 py-6 text-center text-sm text-slate">
+          Semua berkas sudah lengkap.
+        </p>
+      )}
+
+      {groups.map((group, index) => {
+        const done = group.items.filter((d) => isDone(d, verifiedSet)).length;
+        const total = group.items.length;
+        const complete = total > 0 && done === total;
+
+        const visible =
+          filter === "UNVERIFIED"
+            ? group.items.filter((d) => !isDone(d, verifiedSet))
+            : group.items;
+        if (visible.length === 0) return null;
+
+        // Saat memfilter "Belum lengkap", semua grup dibuka agar tidak terlihat kosong.
+        const isOpen = filter === "UNVERIFIED" ? true : Boolean(openGroups[group.name]);
+        const panelId = `${baseId}-grp-${index}`;
+
+        return (
+          <section key={group.name} className="border-t border-mist">
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              aria-controls={panelId}
+              onClick={() =>
+                setOpenGroups((prev) => ({ ...prev, [group.name]: !prev[group.name] }))
+              }
+              className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-bone/50 focus-visible:outline-2 focus-visible:outline-deep-teal"
+            >
+              <span className="min-w-0 truncate text-sm font-semibold text-carbon-ink">
+                {group.name}
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1 text-xs ${complete ? "font-medium text-emerald-700" : "text-slate"
+                    }`}
+                >
+                  {complete && <Check className="size-3.5" aria-hidden />}
+                  {done} dari {total}
+                </span>
+                <ChevronDown
+                  aria-hidden
+                  className={`size-4 text-slate transition-transform ${isOpen ? "rotate-180" : ""
+                    }`}
+                />
+              </span>
+            </button>
+
+            {isOpen && (
+              <ul id={panelId} className="divide-y divide-mist/70 border-t border-mist/70">
+                {visible.map((doc) => {
+                  const itemKey = uniqueKeyOf(doc);
+                  const checked = isDone(doc, verifiedSet);
+                  const date =
+                    datesMap[itemKey] ||
+                    (tierOf(doc) !== "BANK" ? datesMap[doc.key] : null) ||
+                    today;
+
+                  return (
+                    <DocumentRow
+                      key={itemKey}
+                      doc={doc}
+                      checked={checked}
+                      saving={Boolean(savingKeys[itemKey])}
+                      saved={Boolean(savedKeys[itemKey])}
+                      date={date}
+                      interactive={isInteractive}
+                      infoOpen={Boolean(infoOpen[itemKey])}
+                      today={today}
+                      onToggle={() => toggleDoc(doc)}
+                      onToggleInfo={() =>
+                        setInfoOpen((prev) => ({ ...prev, [itemKey]: !prev[itemKey] }))
+                      }
+                      onDateChange={(value) => changeDate(doc, value)}
+                    />
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }
-

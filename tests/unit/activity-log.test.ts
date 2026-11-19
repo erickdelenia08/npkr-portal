@@ -11,8 +11,8 @@ import { logActivity } from "@/lib/activity/log";
 import { prisma } from "@/lib/prisma";
 
 describe("Phase 1: Unified ActivityLog Engine & Privacy Tests", () => {
-  it("covers all 29 required actions in ACTIVITY_ACTIONS", () => {
-    expect(ACTIVITY_ACTIONS).toHaveLength(29);
+  it("covers all required actions in ACTIVITY_ACTIONS", () => {
+    expect(ACTIVITY_ACTIONS).toHaveLength(39);
     expect(ACTIVITY_ACTIONS).toContain("LEAD_CREATED");
     expect(ACTIVITY_ACTIONS).toContain("LEAD_HANDOVER");
     expect(ACTIVITY_ACTIONS).toContain("ITJ_SUBMITTED");
@@ -35,12 +35,25 @@ describe("Phase 1: Unified ActivityLog Engine & Privacy Tests", () => {
     expect(ACTIVITY_ACTIONS).toContain("KPR_REJECTED");
     expect(ACTIVITY_ACTIONS).toContain("KPR_BANK_SELECTED");
     expect(ACTIVITY_ACTIONS).toContain("UNIT_TYPE_CHANGED");
+    expect(ACTIVITY_ACTIONS).toContain("PEMOHON_ADDED");
+    expect(ACTIVITY_ACTIONS).toContain("PEMOHON_UPDATED");
+    expect(ACTIVITY_ACTIONS).toContain("PEMOHON_VERIFIED");
+    expect(ACTIVITY_ACTIONS).toContain("PEMOHON_REPLACED");
+    expect(ACTIVITY_ACTIONS).toContain("PEMBELI_CHANGED");
+    expect(ACTIVITY_ACTIONS).toContain("UNIT_CHANGED");
+    expect(ACTIVITY_ACTIONS).toContain("UNIT_SWAPPED");
+    expect(ACTIVITY_ACTIONS).toContain("SPR_ISSUED");
+    expect(ACTIVITY_ACTIONS).toContain("SPR_REPLACED");
+    expect(ACTIVITY_ACTIONS).toContain("SPR_CANCELLED");
   });
 
   it("maps categories correctly for entity and action", () => {
     expect(getCategoryForEntity("LEAD")).toBe("LEAD");
     expect(getCategoryForEntity("TRANSAKSI")).toBe("TRANSAKSI");
     expect(getCategoryForEntity("UNIT")).toBe("TRANSAKSI");
+    expect(getCategoryForEntity("PEMOHON")).toBe("TRANSAKSI");
+    expect(getCategoryForEntity("PEMBELI")).toBe("TRANSAKSI");
+    expect(getCategoryForEntity("SPR")).toBe("DOKUMEN");
     expect(getCategoryForEntity("PEMBAYARAN")).toBe("KEUANGAN");
     expect(getCategoryForEntity("PENGAJUAN_KPR")).toBe("KEUANGAN");
     expect(getCategoryForEntity("DOKUMEN")).toBe("DOKUMEN");

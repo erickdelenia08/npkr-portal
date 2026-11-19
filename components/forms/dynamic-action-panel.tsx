@@ -18,13 +18,19 @@ import {
 import { toast } from "sonner";
 import {
   getRequiredDocuments,
-  summarizeDocuments,
+  evaluateKprPengajuanReadiness,
+  evaluateKprAkadReadiness,
+  evaluateCashDocumentReadiness,
+  getDocumentTier,
 } from "@/lib/transaksi/document-rules";
 
 import { TransaksiStepper } from "@/components/transaksi/panel/transaksi-stepper";
 import { StepBanner } from "@/components/transaksi/panel/step-banner";
 import { StepPemberkasan } from "@/components/transaksi/panel/step-pemberkasan";
-import { StepProsesBank } from "@/components/transaksi/panel/step-proses-bank";
+import {
+  StepProsesBank,
+  type RiwayatPemohonItem,
+} from "@/components/transaksi/panel/step-proses-bank";
 import { StepPembayaran } from "@/components/transaksi/panel/step-pembayaran";
 import { updateTransactionStatus } from "@/actions/transaksi.action";
 import {
@@ -34,6 +40,7 @@ import {
 } from "@/components/transaksi/panel/step-akad-bast";
 import { OtherOptionsSheet } from "@/components/transaksi/panel/other-options-sheet";
 import type { DokumenInfoItem } from "@/components/transaksi/panel/document-checklist";
+import type { ActiveApplicantOption } from "@/components/transaksi/panel/ajukan-kpr-sheet";
 
 import type {
   MetodeBayar,
@@ -41,7 +48,8 @@ import type {
   StatusBAST,
   StatusPernikahan,
   StatusPekerjaan,
-  TahapDetail
+  TahapDetail,
+  JenisDokumen,
 } from "@/generated/prisma";
 import type {
   BankItem,
@@ -96,6 +104,8 @@ export interface DynamicActionPanelProps {
   statusPernikahan?: StatusPernikahan | null;
   statusPekerjaan?: StatusPekerjaan | null;
   financialSummary?: FinancialSummaryProp;
+  applicants?: ActiveApplicantOption[];
+  riwayatPemohon?: RiwayatPemohonItem[];
 }
 
 export { MASTER_BAST_ITEMS, type BastItemDef };
@@ -118,8 +128,8 @@ const humanize = (value: string): string =>
 // --------------------------------------------------
 // Tahap pertama setelah pemberkasan untuk metode Cash (sesuai alur di stage-map)
 const CASH_FIRST_PAYMENT_STAGE: Partial<Record<MetodeBayar, TahapDetail>> = {
-  CASH_KERAS: "MENUNGGU_PELUNASAN",
-  CASH_TEMPO: "PEMBAYARAN_DP",
+  CASH_KERAS: "PELUNASAN",
+  CASH_TEMPO: "PEMBAYARAN_BERTAHAP",
 };
 
 
@@ -149,6 +159,8 @@ function DynamicActionPanelInner({
   statusPernikahan,
   statusPekerjaan,
   financialSummary,
+  applicants = [],
+  riwayatPemohon = [],
 }: DynamicActionPanelProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -259,19 +271,136 @@ function DynamicActionPanelInner({
     });
   };
 
-  // Rule-based document requirements calculation
+  const primaryApplicant = useMemo(() => {
+    return applicants.find((a) => a.is_primary && a.status === "AKTIF") || applicants[0] || null;
+  }, [applicants]);
+
+  const effectiveMarriage = primaryApplicant?.status_pernikahan ?? statusPernikahan;
+  const effectiveEmployment = primaryApplicant?.status_pekerjaan ?? statusPekerjaan;
+
+  // Rule-based document requirements calculation (base list)
   const ruleResult = useMemo(() => {
     return getRequiredDocuments({
       metode: metodeBayar,
       kategori: kategoriUnit,
-      statusPernikahan,
-      statusPekerjaan,
+      statusPernikahan: effectiveMarriage,
+      statusPekerjaan: effectiveEmployment,
     });
-  }, [metodeBayar, kategoriUnit, statusPernikahan, statusPekerjaan]);
+  }, [metodeBayar, kategoriUnit, effectiveMarriage, effectiveEmployment]);
 
-  const docsSummary = useMemo(() => {
-    return summarizeDocuments(ruleResult.documents, initialVerifiedDocs);
-  }, [ruleResult.documents, initialVerifiedDocs]);
+  // Contextual summary for PEMBERKASAN stage & Stepper Step 1
+  const pemberkasanDocsSummary = useMemo(() => {
+    if (metodeBayar === "KPR") {
+      const evalRes = evaluateKprPengajuanReadiness({
+        kategori: kategoriUnit,
+        statusPernikahan: effectiveMarriage,
+        statusPekerjaan: effectiveEmployment,
+        transaksiDokumen: initialDokumenInfo
+          .filter((d) => getDocumentTier(d.jenis as JenisDokumen) === "TRANSAKSI")
+          .map((d) => ({
+            jenis: d.jenis,
+            status: initialVerifiedDocs.includes(d.jenis) ? "SUDAH" : "BELUM",
+          })),
+        pemohonDokumen: primaryApplicant?.dokumen_pemohon ?? [],
+      });
+      return evalRes.summary;
+    } else {
+      const evalRes = evaluateCashDocumentReadiness({
+        metode: metodeBayar,
+        kategori: kategoriUnit,
+        statusPernikahan: effectiveMarriage,
+        transaksiDokumen: initialDokumenInfo
+          .filter((d) => getDocumentTier(d.jenis as JenisDokumen) === "TRANSAKSI")
+          .map((d) => ({
+            jenis: d.jenis,
+            status: initialVerifiedDocs.includes(d.jenis) ? "SUDAH" : "BELUM",
+          })),
+        pemohonDokumen: primaryApplicant?.dokumen_pemohon ?? [],
+        gate: "PENGAJUAN",
+      });
+      return evalRes.summary;
+    }
+  }, [
+    metodeBayar,
+    kategoriUnit,
+    effectiveMarriage,
+    effectiveEmployment,
+    initialDokumenInfo,
+    initialVerifiedDocs,
+    primaryApplicant,
+  ]);
+
+  // Contextual summary for AKAD stage & StepProsesBank readiness
+  const akadDocsSummary = useMemo(() => {
+    if (metodeBayar === "KPR") {
+      // Find candidate bank submission for AKAD strictly for the active applicant
+      const activeApplicantSubmissions = initialPengajuanKpr.filter((p) => {
+        const applicantId = p.pemohon_transaksi_id || p.pemohon_transaksi?.id;
+        return primaryApplicant?.id ? applicantId === primaryApplicant.id : false;
+      });
+
+      const sp3kBanks = activeApplicantSubmissions.filter((p) => p.status === "SP3K");
+      const chosenSub =
+        activeApplicantSubmissions.find((p) => p.id === initialPengajuanTerpilihId) ||
+        sp3kBanks[0] ||
+        activeApplicantSubmissions[0] ||
+        null;
+
+      if (!chosenSub) {
+        return pemberkasanDocsSummary;
+      }
+
+      const evalRes = evaluateKprAkadReadiness({
+        kategori: kategoriUnit,
+        statusPernikahan: primaryApplicant?.status_pernikahan ?? effectiveMarriage,
+        statusPekerjaan: primaryApplicant?.status_pekerjaan ?? effectiveEmployment,
+        transaksiDokumen: initialDokumenInfo
+          .filter((d) => getDocumentTier(d.jenis as JenisDokumen) === "TRANSAKSI")
+          .map((d) => ({
+            jenis: d.jenis,
+            status: initialVerifiedDocs.includes(d.jenis) ? "SUDAH" : "BELUM",
+          })),
+        pemohonDokumen: primaryApplicant?.dokumen_pemohon ?? [],
+        bankDokumen: (chosenSub.dokumen || []).map((d) => ({
+          jenis: d.jenis,
+          status: d.status,
+        })),
+        bankDokumenTambahan: (chosenSub.dokumen_tambahan || []).map((d) => ({
+          nama_dokumen: d.nama_dokumen,
+          status: d.status,
+        })),
+        pengajuanId: chosenSub.id,
+      });
+
+      return evalRes.summary;
+    } else {
+      const evalRes = evaluateCashDocumentReadiness({
+        metode: metodeBayar,
+        kategori: kategoriUnit,
+        statusPernikahan: effectiveMarriage,
+        transaksiDokumen: initialDokumenInfo
+          .filter((d) => getDocumentTier(d.jenis as JenisDokumen) === "TRANSAKSI")
+          .map((d) => ({
+            jenis: d.jenis,
+            status: initialVerifiedDocs.includes(d.jenis) ? "SUDAH" : "BELUM",
+          })),
+        pemohonDokumen: primaryApplicant?.dokumen_pemohon ?? [],
+        gate: "ALL",
+      });
+      return evalRes.summary;
+    }
+  }, [
+    metodeBayar,
+    kategoriUnit,
+    initialPengajuanKpr,
+    initialPengajuanTerpilihId,
+    primaryApplicant,
+    effectiveMarriage,
+    effectiveEmployment,
+    initialDokumenInfo,
+    initialVerifiedDocs,
+    pemberkasanDocsSummary,
+  ]);
 
   const effectiveChecklistBast =
     initialChecklistBast ?? initialInspeksiBast ?? EMPTY_CHECKLIST;
@@ -289,7 +418,7 @@ function DynamicActionPanelInner({
       )}
 
       {/* ─── Terminal State Banners ─── */}
-      {isCompleted && (
+      {/* {isCompleted && (
         <div
           role="status"
           className="flex items-start gap-3 p-4 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-950 shadow-2xs"
@@ -304,7 +433,7 @@ function DynamicActionPanelInner({
             </p>
           </div>
         </div>
-      )}
+      )} */}
 
       {isCancelled && (
         <div
@@ -328,7 +457,7 @@ function DynamicActionPanelInner({
         activeStep={activeStep}
         currentTahapDetail={currentTahapDetail}
         onSelectStep={handleSelectStep}
-        docsSummary={docsSummary}
+        docsSummary={pemberkasanDocsSummary}
         isKpr={metodeBayar === "KPR"}
       />
 
@@ -344,20 +473,22 @@ function DynamicActionPanelInner({
       {viewStep === "pemberkasan" && (
         <StepPemberkasan
           transaksiId={transaksiId}
+          kategoriUnit={kategoriUnit}
           leadId={leadId}
           version={version}
           metodeBayar={metodeBayar}
           currentTahapDetail={currentTahapDetail}
           isViewStepActive={viewStep === activeStep}
           canEdit={canEdit}
-          statusPernikahan={statusPernikahan}
-          statusPekerjaan={statusPekerjaan}
+          statusPernikahan={effectiveMarriage}
+          statusPekerjaan={effectiveEmployment}
           documents={ruleResult.documents}
           verifiedDocs={initialVerifiedDocs}
           dokumenInfo={initialDokumenInfo}
-          docsSummary={docsSummary}
+          docsSummary={pemberkasanDocsSummary}
           masterBanks={masterBanks}
           pengajuanKprList={initialPengajuanKpr}
+          applicants={applicants}
           onOpenOtherOptions={() => setIsOtherOptionsOpen(true)}
           onReturnToActive={handleReturnToActive}
           // onAdvanceCashToPayment={() => handleSelectStep("pembayaran")}
@@ -374,9 +505,11 @@ function DynamicActionPanelInner({
           currentTahapDetail={currentTahapDetail}
           isViewStepActive={viewStep === activeStep}
           canEdit={canEdit}
-          docsSummary={docsSummary}
+          docsSummary={akadDocsSummary}
           masterBanks={masterBanks}
           pengajuanKprList={initialPengajuanKpr}
+          applicants={applicants}
+          riwayatPemohon={riwayatPemohon}
           initialNotaris={initialNotaris}
           initialRencanaAkad={initialRencanaAkad}
           onOpenOtherOptions={() => setIsOtherOptionsOpen(true)}
@@ -397,7 +530,7 @@ function DynamicActionPanelInner({
           isViewStepActive={viewStep === activeStep}
           canEdit={canEdit}
           financialSummary={financialSummary}
-          docsSummary={docsSummary}
+          docsSummary={akadDocsSummary}
           initialNotaris={initialNotaris}
           initialRencanaAkad={initialRencanaAkad}
           initialLunasAt={initialLunasAt}

@@ -138,7 +138,7 @@ const itjSchema = z
       .refine(
         (value) =>
           Number.isFinite(Number(value)) &&
-          Number(value) >= 300000,
+          Number(value) >= 0,
         "Target total ITJ minimal Rp300.000"
       ),
 
@@ -149,7 +149,7 @@ const itjSchema = z
       .refine(
         (value) =>
           Number.isFinite(Number(value)) &&
-          Number(value) >= 300000,
+          Number(value) >= 0,
         "ITJ dibayar saat ini minimal Rp300.000"
       ),
 

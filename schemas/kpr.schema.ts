@@ -1,3 +1,4 @@
+
 import { z } from "zod";
 
 export const StatusPengajuanKPREnum = z.enum([
@@ -10,15 +11,17 @@ export const StatusPengajuanKPREnum = z.enum([
   "DIBATALKAN",
 ]);
 
-export type StatusPengajuanKPRType = z.infer<typeof StatusPengajuanKPREnum>;
+export type StatusPengajuanKPRType = z.infer<
+  typeof StatusPengajuanKPREnum
+>;
 
 export const ALLOWED_KPR_STATUS_TRANSITIONS: Record<
   StatusPengajuanKPRType,
   StatusPengajuanKPRType[]
 > = {
   DIAJUKAN: ["WAWANCARA", "DITOLAK", "DIBATALKAN"],
-  WAWANCARA: ["OTS", "VERIFIKASI", "DITOLAK", "DIBATALKAN"],
-  OTS: ["VERIFIKASI", "SP3K", "DITOLAK", "DIBATALKAN"],
+  WAWANCARA: ["OTS", "DITOLAK", "DIBATALKAN"],
+  OTS: ["VERIFIKASI", "DITOLAK", "DIBATALKAN"],
   VERIFIKASI: ["SP3K", "DITOLAK", "DIBATALKAN"],
   SP3K: ["DITOLAK", "DIBATALKAN"],
   DITOLAK: [],
@@ -27,6 +30,10 @@ export const ALLOWED_KPR_STATUS_TRANSITIONS: Record<
 
 export const ajukanKPRSchema = z.object({
   transaksiId: z.number().int().positive("ID Transaksi tidak valid"),
+  pemohonTransaksiId: z
+    .number()
+    .int()
+    .positive("Pilih pemohon KPR"),
   bankId: z.number().int().positive("Pilih bank penyalur KPR"),
   catatan: z.string().trim().optional().nullable(),
 });
@@ -53,4 +60,6 @@ export const tolakPengajuanKPRSchema = z.object({
   catatan: z.string().trim().optional().nullable(),
 });
 
-export type TolakPengajuanKPRInput = z.infer<typeof tolakPengajuanKPRSchema>;
+export type TolakPengajuanKPRInput = z.infer<
+  typeof tolakPengajuanKPRSchema
+>;

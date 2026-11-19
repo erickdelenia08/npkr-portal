@@ -43,6 +43,25 @@ export interface PengajuanKPRLogItem {
   created_at: string | Date;
 }
 
+export interface DokumenPengajuanBankItem {
+  id: number;
+  transaksi_id: number;
+  pengajuan_kpr_id: number;
+  jenis: string;
+  status: string;
+  diterima_at?: string | Date | null;
+  catatan?: string | null;
+}
+
+export interface DokumenTambahanPengajuanBankItem {
+  id: number;
+  pengajuan_kpr_id: number;
+  nama_dokumen: string;
+  status: string;
+  diterima_at?: string | Date | null;
+  catatan?: string | null;
+}
+
 export interface PengajuanKPRItem {
   id: number;
   transaksi_id: number;
@@ -53,11 +72,21 @@ export interface PengajuanKPRItem {
   tanggal_keputusan?: string | Date | null;
   alasan_penolakan?: string | null;
   catatan?: string | null;
+  pemohon_transaksi_id?: number;
+  nama_pemohon_snapshot?: string | null;
+  nik_pemohon_snapshot?: string | null;
+  pemohon_transaksi?: {
+    id: number;
+    nama: string;
+    nik: string;
+  } | null;
   bank: {
     id: number;
     nama: string;
     kode?: string | null;
   };
+  dokumen?: DokumenPengajuanBankItem[];
+  dokumen_tambahan?: DokumenTambahanPengajuanBankItem[];
   logs?: PengajuanKPRLogItem[];
 }
 
@@ -442,9 +471,8 @@ export function KprSubmissionSection({
 
                   <div className="flex items-center gap-2 self-start sm:self-auto">
                     <span
-                      className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${
-                        STATUS_BADGE_STYLE[submission.status]
-                      }`}
+                      className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${STATUS_BADGE_STYLE[submission.status]
+                        }`}
                     >
                       {STATUS_LABEL[submission.status]}
                     </span>
@@ -506,11 +534,10 @@ export function KprSubmissionSection({
                                 onClick={() =>
                                   handleRequestStatusChange(submission, stage)
                                 }
-                                className={`h-8.5 px-3.5 text-xs font-semibold rounded-lg shadow-2xs w-full sm:w-auto justify-center ${
-                                  isSuccessStep
+                                className={`h-8.5 px-3.5 text-xs font-semibold rounded-lg shadow-2xs w-full sm:w-auto justify-center ${isSuccessStep
                                     ? "bg-teal-700 hover:bg-teal-800 text-white"
                                     : "bg-white border border-slate-300 text-slate-800 hover:bg-slate-50"
-                                }`}
+                                  }`}
                               >
                                 <ArrowRight className="mr-1.5 h-3.5 w-3.5" />
                                 Lanjut ke {STATUS_LABEL[stage]}
@@ -746,11 +773,10 @@ export function KprSubmissionSection({
                     }}
                     aria-invalid={Boolean(bankError)}
                     aria-describedby={bankError ? "kpr-bank-error" : undefined}
-                    className={`w-full rounded-lg border bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 ${
-                      bankError
+                    className={`w-full rounded-lg border bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 ${bankError
                         ? "border-rose-400 focus:ring-rose-400/20"
                         : "border-slate-200 focus:border-teal-600 focus:ring-teal-500/20"
-                    }`}
+                      }`}
                   >
                     <option value="">Pilih bank mitra...</option>
                     {masterBanks.map((bank) => {
@@ -871,9 +897,8 @@ export function KprSubmissionSection({
                       (Pengajuan #{item.nomor_pengajuan})
                     </span>
                     <span
-                      className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                        STATUS_BADGE_STYLE[item.status]
-                      }`}
+                      className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${STATUS_BADGE_STYLE[item.status]
+                        }`}
                     >
                       {STATUS_LABEL[item.status]}
                     </span>

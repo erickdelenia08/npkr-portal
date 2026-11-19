@@ -52,24 +52,24 @@ export async function submitITJ(
 
   const raw = isFormData
     ? {
-        leadId: (formDataOrInput as FormData).get("leadId"),
-        nik: (formDataOrInput as FormData).get("nik"),
-        namaKtp: (formDataOrInput as FormData).get("namaKtp"),
-        tempatLahir: (formDataOrInput as FormData).get("tempatLahir"),
-        tglLahir: (formDataOrInput as FormData).get("tglLahir"),
-        alamatKtp: (formDataOrInput as FormData).get("alamatKtp"),
-        unitId: (formDataOrInput as FormData).get("unitId"),
-        hargaDeal: (formDataOrInput as FormData).get("hargaDeal"),
-        targetItj:
-          (formDataOrInput as FormData).get("targetItj") ??
-          (formDataOrInput as FormData).get("nominalItj"),
-        nominalDibayar:
-          (formDataOrInput as FormData).get("nominalDibayar") ??
-          (formDataOrInput as FormData).get("nominalItj"),
-        targetDp: (formDataOrInput as FormData).get("targetDp"),
-        metodeBayar: (formDataOrInput as FormData).get("metodeBayar"),
-        tenor: (formDataOrInput as FormData).get("tenor") || undefined,
-      }
+      leadId: (formDataOrInput as FormData).get("leadId"),
+      nik: (formDataOrInput as FormData).get("nik"),
+      namaKtp: (formDataOrInput as FormData).get("namaKtp"),
+      tempatLahir: (formDataOrInput as FormData).get("tempatLahir"),
+      tglLahir: (formDataOrInput as FormData).get("tglLahir"),
+      alamatKtp: (formDataOrInput as FormData).get("alamatKtp"),
+      unitId: (formDataOrInput as FormData).get("unitId"),
+      hargaDeal: (formDataOrInput as FormData).get("hargaDeal"),
+      targetItj:
+        (formDataOrInput as FormData).get("targetItj") ??
+        (formDataOrInput as FormData).get("nominalItj"),
+      nominalDibayar:
+        (formDataOrInput as FormData).get("nominalDibayar") ??
+        (formDataOrInput as FormData).get("nominalItj"),
+      targetDp: (formDataOrInput as FormData).get("targetDp"),
+      metodeBayar: (formDataOrInput as FormData).get("metodeBayar"),
+      tenor: (formDataOrInput as FormData).get("tenor") || undefined,
+    }
     : formDataOrInput;
 
   const parsed = itjSchema.safeParse(raw);
@@ -156,37 +156,37 @@ export async function submitITJ(
 
       // 4. Repeat Buyer Logic untuk Customer (Upsert Customer)
       const cleanNik = data.nik.trim();
-      let customerId: number;
+      // let customerId: number;
 
-      const existingCustomer = await tx.customer.findUnique({
-        where: { nik: cleanNik },
+      // const existingCustomer = await tx.customer.findUnique({
+      //   where: { nik: cleanNik },
+      // });
+
+      // if (existingCustomer) {
+      //   await tx.customer.update({
+      //     where: { id: existingCustomer.id },
+      //     data: {
+      //       nama_ktp: data.namaKtp.trim(),
+      //       tempat_lahir: data.tempatLahir.trim(),
+      //       tgl_lahir: new Date(`${data.tglLahir}T00:00:00.000Z`),
+      //       alamat_ktp: data.alamatKtp.trim(),
+      //       no_hp: lead.no_hp,
+      //     },
+      //   });
+      //   customerId = existingCustomer.id;
+      // } else {
+      const createdCustomer = await tx.customer.create({
+        data: {
+          nama_ktp: data.namaKtp.trim(),
+          nik: cleanNik,
+          tempat_lahir: data.tempatLahir.trim(),
+          tgl_lahir: new Date(`${data.tglLahir}T00:00:00.000Z`),
+          alamat_ktp: data.alamatKtp.trim(),
+          no_hp: lead.no_hp,
+        },
       });
-
-      if (existingCustomer) {
-        await tx.customer.update({
-          where: { id: existingCustomer.id },
-          data: {
-            nama_ktp: data.namaKtp.trim(),
-            tempat_lahir: data.tempatLahir.trim(),
-            tgl_lahir: new Date(`${data.tglLahir}T00:00:00.000Z`),
-            alamat_ktp: data.alamatKtp.trim(),
-            no_hp: lead.no_hp,
-          },
-        });
-        customerId = existingCustomer.id;
-      } else {
-        const createdCustomer = await tx.customer.create({
-          data: {
-            nama_ktp: data.namaKtp.trim(),
-            nik: cleanNik,
-            tempat_lahir: data.tempatLahir.trim(),
-            tgl_lahir: new Date(`${data.tglLahir}T00:00:00.000Z`),
-            alamat_ktp: data.alamatKtp.trim(),
-            no_hp: lead.no_hp,
-          },
-        });
-        customerId = createdCustomer.id;
-      }
+      const customerId = createdCustomer.id;
+      // }
 
       // 5. Update Lead dengan customer_id dan set marketing_id ke user saat ini (PIC)
       await tx.lead.update({
@@ -236,19 +236,36 @@ export async function submitITJ(
 
       createdTransaksiId = createdTransaksi.id;
 
-      // 8. Buat Pembayaran pertama (ITJ) dengan is_void: false
+      // 7b. Buat PemohonTransaksi awal (Single Active Primary Applicant)
+      const createdPemohon = await tx.pemohonTransaksi.create({
+        data: {
+          transaksi_id: createdTransaksi.id,
+          customer_id: customerId,
+          nama: data.namaKtp.trim(),
+          nik: cleanNik,
+          no_hp: lead.no_hp || null,
+          alamat: data.alamatKtp.trim(),
+          urutan: 1,
+          is_primary: true,
+          primary_active_transaksi_id: createdTransaksi.id,
+          status: "AKTIF",
+          created_by_id: userId,
+        },
+      });
+
+      // 8. Buat Pembayaran pertama (ITJ) sistem dengan admin_id: null
       const noKwitansi = `KWT-ITJ-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
       const createdPayment = await tx.pembayaran.create({
         data: {
           transaksi_id: createdTransaksi.id,
-          admin_id: userId,
+          admin_id: null,
           no_kwitansi: noKwitansi,
           jenis_pembayaran: "ITJ",
           cara_bayar: "TRANSFER",
           nominal: data.nominalDibayar,
           tgl_bayar: todayDateOnlyUTC(),
           is_void: false,
-          catatan: `Pembayaran awal ITJ Blok ${unit.blok}`,
+          catatan: `Pembayaran awal ITJ Blok ${unit.blok} (Sistem Otomatis)`,
         },
       });
 
@@ -296,6 +313,28 @@ export async function submitITJ(
       });
 
       await logActivity(tx, {
+        entityType: "PEMOHON",
+        entityId: createdPemohon.id,
+        action: "PEMOHON_ADDED",
+        leadId: lead.id,
+        transaksiId: createdTransaksi.id,
+        tahapDetail: detailTahap,
+        actorId: userId,
+        summaryContext: {
+          actorName: session?.user?.name,
+          pemohonName: createdPemohon.nama,
+          blok: unit.blok,
+        },
+        after: {
+          pemohon_id: createdPemohon.id,
+          nama: createdPemohon.nama,
+          nik: createdPemohon.nik,
+          status: "AKTIF",
+          is_primary: true,
+        },
+      });
+
+      await logActivity(tx, {
         entityType: "PEMBAYARAN",
         entityId: createdPayment.id,
         action: "PAYMENT_RECORDED",
@@ -334,9 +373,9 @@ export async function submitITJ(
       transaksiId: createdTransaksiId,
       data: createdTransaksiId
         ? {
-            transaksiId: createdTransaksiId,
-            leadId: leadTargetId,
-          }
+          transaksiId: createdTransaksiId,
+          leadId: leadTargetId,
+        }
         : undefined,
     };
   } catch (error: unknown) {

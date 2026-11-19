@@ -58,26 +58,26 @@ function getMacroLabel(status?: string | null): string {
   }
 }
 
-function formatTahapDetail(detail: TahapDetail): string {
+function formatTahapDetail(detail: TahapDetail | string): string {
   switch (detail) {
+    case "PEMBERKASAN":
     case "PENGUMPULAN_DOKUMEN":
-      return "Pengumpulan Dokumen";
-    case "AKAD_KREDIT":
-      return "Akad Kredit";
     case "PEMBERKASAN_LEGALITAS":
-      return "Pemberkasan Legalitas";
-    case "MENUNGGU_PELUNASAN":
-      return "Menunggu Pelunasan";
     case "PEMBERKASAN_PPJB":
-      return "Pemberkasan PPJB";
+      return "Pemberkasan";
+    case "PROSES_BANK":
+      return "Proses Bank";
+    case "PEMBAYARAN_BERTAHAP":
     case "PEMBAYARAN_DP":
-      return "Pembayaran DP";
     case "CICILAN_BERJALAN":
-      return "Cicilan Berjalan";
+      return "Pembayaran Bertahap";
     case "PELUNASAN":
+    case "MENUNGGU_PELUNASAN":
       return "Pelunasan";
+    case "AKAD":
+    case "AKAD_KREDIT":
     case "AJB":
-      return "Akta Jual Beli (AJB)";
+      return "Akad";
     case "BAST":
       return "Serah Terima (BAST)";
     case "BATAL":

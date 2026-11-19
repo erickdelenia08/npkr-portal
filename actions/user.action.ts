@@ -10,6 +10,7 @@ import {
   updateUserSchema,
   CreateUserInput,
   UpdateUserInput,
+  UserRole,
 } from "@/schemas/user.schema";
 
 export interface ActionResponse<T = unknown> {
@@ -185,7 +186,7 @@ export async function updateUser(
     const updateData: {
       nama: string;
       no_hp: string;
-      role: "MARKETING" | "ADMIN" | "MANAGER";
+      role: UserRole;
       password?: string;
     } = {
       nama: nama.trim(),

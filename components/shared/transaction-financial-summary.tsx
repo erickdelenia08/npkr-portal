@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, {
+  useCallback,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import {
   CreditCard,
@@ -9,7 +14,8 @@ import {
   Plus,
   Receipt,
   Clock,
-  Printer,
+  Download,
+  Loader2,
   FileSpreadsheet,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,9 +23,10 @@ import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetTitle,
 } from "@/components/ui/sheet";
-// import { PembayaranModal } from "@/components/forms/pembayaran-modal";
+import { PembayaranModal } from "../forms/pembayaran-modal";
 
 // --------------------------------------------------
 // Plain Serializable Interface for Client Components
@@ -27,7 +34,7 @@ import {
 
 export interface PlainPaymentItem {
   id: number;
-  tanggal: string; // ISO string or YYYY-MM-DD
+  tanggal: string;
   jenis: "ITJ" | "DP" | "CICILAN" | "PELUNASAN" | string;
   noKwitansi: string;
   nominal: number;
@@ -115,7 +122,245 @@ function getJenisBadgeStyle(jenis: string): string {
 }
 
 // --------------------------------------------------
-// Main Component: Compact Financial Summary Card
+// Shared hooks
+// --------------------------------------------------
+
+const FILTER_OPTIONS = ["ALL", "ITJ", "DP", "CICILAN", "PELUNASAN"] as const;
+
+function useIsDesktop(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia("(min-width: 1024px)");
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => window.matchMedia("(min-width: 1024px)").matches,
+    () => false
+  );
+}
+
+function usePaymentFilters(payments: PlainPaymentItem[]) {
+  const [filter, setFilter] = useState<string>("ALL");
+  const [showVoid, setShowVoid] = useState(false);
+
+  const filtered = useMemo(
+    () =>
+      payments.filter((p) => {
+        if (!showVoid && p.isVoid) return false;
+        if (filter !== "ALL" && p.jenis !== filter) return false;
+        return true;
+      }),
+    [payments, filter, showVoid]
+  );
+
+  return { filter, setFilter, showVoid, setShowVoid, filtered };
+}
+
+function useKwitansiDownload(transaksiId: number) {
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+
+  const download = useCallback(
+    async (paymentId: number, noKwitansi: string) => {
+      if (downloadingId !== null) return;
+      setDownloadingId(paymentId);
+      const toastId = toast.loading(`Mempersiapkan kwitansi ${noKwitansi}...`);
+
+      try {
+        const res = await fetch(
+          `/api/documents/kwitansi?transactionId=${transaksiId}&pembayaranId=${paymentId}`
+        );
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(errText || "Gagal mengunduh kwitansi.");
+        }
+
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `Kwitansi-${noKwitansi || paymentId}.docx`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.URL.revokeObjectURL(url);
+
+        toast.success(`Kwitansi ${noKwitansi} berhasil diunduh.`, { id: toastId });
+      } catch (err: unknown) {
+        toast.error(
+          err instanceof Error ? err.message : "Terjadi kesalahan saat mengunduh.",
+          { id: toastId }
+        );
+      } finally {
+        setDownloadingId(null);
+      }
+    },
+    [downloadingId, transaksiId]
+  );
+
+  return { downloadingId, download };
+}
+
+// --------------------------------------------------
+// Shared UI pieces
+// --------------------------------------------------
+
+function JenisBadge({ jenis }: { jenis: string }) {
+  return (
+    <span
+      className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-semibold border ${getJenisBadgeStyle(
+        jenis
+      )}`}
+    >
+      {jenis}
+    </span>
+  );
+}
+
+function VoidBadge() {
+  return (
+    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+      VOID
+    </span>
+  );
+}
+
+function PaymentFilters({
+  filter,
+  onFilter,
+  showVoid,
+  onShowVoid,
+  bleed = false,
+}: {
+  filter: string;
+  onFilter: (v: string) => void;
+  showVoid: boolean;
+  onShowVoid: (v: boolean) => void;
+  bleed?: boolean;
+}) {
+  const chip = (active: boolean) =>
+    `h-8 sm:h-9 px-3 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-semibold border shrink-0 transition-colors ${active
+      ? "bg-deep-teal text-white border-deep-teal"
+      : "bg-white text-graphite border-mist hover:bg-bone"
+    }`;
+
+  return (
+    <div
+      className={`flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar ${bleed ? "-mx-3 px-3 sm:-mx-4 sm:px-4" : ""
+        }`}
+      role="group"
+      aria-label="Filter riwayat pembayaran"
+    >
+      {FILTER_OPTIONS.map((opt) => (
+        <button
+          key={opt}
+          type="button"
+          aria-pressed={filter === opt}
+          onClick={() => onFilter(opt)}
+          className={chip(filter === opt)}
+        >
+          {opt === "ALL" ? "Semua" : opt}
+        </button>
+      ))}
+      <span className="w-px h-4 sm:h-5 bg-mist shrink-0 mx-0.5" aria-hidden="true" />
+      <button
+        type="button"
+        aria-pressed={showVoid}
+        onClick={() => onShowVoid(!showVoid)}
+        className={`h-8 sm:h-9 px-3 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-semibold border shrink-0 transition-colors ${showVoid
+            ? "bg-rose-50 text-rose-800 border-rose-300"
+            : "bg-white text-graphite border-mist hover:bg-bone"
+          }`}
+      >
+        Tampilkan void
+      </button>
+    </div>
+  );
+}
+
+function PaymentEmpty({ filter, compact }: { filter: string; compact?: boolean }) {
+  return (
+    <div className={`text-center text-slate ${compact ? "py-8 sm:py-10" : "py-10 sm:py-12"} px-4 space-y-1.5 sm:space-y-2`}>
+      <FileSpreadsheet className="w-7 h-7 sm:w-8 sm:h-8 text-steel mx-auto" />
+      <p className="text-sm font-semibold text-carbon-ink">Belum ada pembayaran</p>
+      <p className="text-[11px] sm:text-xs max-w-xs mx-auto leading-snug">
+        {filter !== "ALL"
+          ? `Tidak ada pembayaran bertipe ${filter}.`
+          : "Pembayaran ITJ, DP, dan cicilan yang dicatat akan tampil di sini."}
+      </p>
+    </div>
+  );
+}
+
+function PaymentCard({
+  bayar,
+  downloading,
+  onDownload,
+}: {
+  bayar: PlainPaymentItem;
+  downloading: boolean;
+  onDownload: (id: number, no: string) => void;
+}) {
+  return (
+    <article
+      className={`p-2.5 sm:p-3.5 rounded-xl border space-y-1.5 sm:space-y-2 ${bayar.isVoid ? "border-rose-200 bg-rose-50/40" : "border-mist bg-white shadow-2xs"
+        }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <JenisBadge jenis={bayar.jenis} />
+          {bayar.isVoid && <VoidBadge />}
+        </div>
+        {!bayar.isVoid && (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            disabled={downloading}
+            onClick={() => onDownload(bayar.id, bayar.noKwitansi)}
+            aria-label={`Unduh kwitansi ${bayar.noKwitansi}`}
+            className="size-8 sm:size-9 border-mist text-deep-teal hover:bg-teal-50 shrink-0"
+          >
+            {downloading ? (
+              <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
+            ) : (
+              <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            )}
+          </Button>
+        )}
+      </div>
+
+      <p
+        className={`font-mono font-bold text-sm sm:text-base tabular-nums break-words ${bayar.isVoid ? "line-through text-rose-500" : "text-carbon-ink"
+          }`}
+      >
+        {formatCurrency(bayar.nominal)}
+      </p>
+
+      <p className="text-[11px] sm:text-xs text-slate">
+        {formatDateShort(bayar.tanggal)}
+        <span className="mx-1.5 text-fog" aria-hidden="true">•</span>
+        <span className="font-mono">{bayar.noKwitansi}</span>
+      </p>
+      <p className="text-[11px] sm:text-xs text-slate">
+        Diterima oleh <span className="font-semibold text-carbon-ink">{bayar.penerima}</span>
+      </p>
+
+      {bayar.catatan && (
+        <p className="text-[11px] sm:text-xs text-graphite leading-relaxed bg-bone/50 border border-mist/50 rounded-lg px-2.5 py-1.5 sm:py-2 line-clamp-3 break-words">
+          {bayar.catatan}
+        </p>
+      )}
+      {bayar.isVoid && bayar.voidReason && (
+        <p className="text-[11px] sm:text-xs text-rose-800 leading-snug bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 sm:py-2">
+          <strong>Alasan void:</strong> {bayar.voidReason}
+        </p>
+      )}
+    </article>
+  );
+}
+
+// --------------------------------------------------
+// Main Component: Financial Summary Card + Mobile Sheet
 // --------------------------------------------------
 
 export function TransactionFinancialSummary({
@@ -131,25 +376,22 @@ export function TransactionFinancialSummary({
   const router = useRouter();
   const searchParams = useSearchParams();
   const pathname = usePathname();
+  const isDesktop = useIsDesktop();
 
-  // Filter state for Mobile Sheet
-  const [selectedFilter, setSelectedFilter] = useState<string>("ALL");
-  const [showVoid, setShowVoid] = useState<boolean>(false);
-  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const { filter, setFilter, showVoid, setShowVoid, filtered } =
+    usePaymentFilters(payments);
+  const { downloadingId, download } = useKwitansiDownload(transaksiId);
 
-  // Sync sheet open with URL query param ?riwayat=1
-  const isRiwayatOpen = searchParams?.get("riwayat") === "1";
+  const isRiwayatOpen = searchParams?.get("riwayat") === "1" && !isDesktop;
 
   const handleOpenRiwayat = () => {
-    // On desktop (>= 1024px), smooth scroll to #riwayat-pembayaran
-    if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+    if (isDesktop) {
       const el = document.getElementById("riwayat-pembayaran");
       if (el) {
         el.scrollIntoView({ behavior: "smooth" });
         return;
       }
     }
-    // On mobile, set query param ?riwayat=1
     const params = new URLSearchParams(searchParams?.toString() || "");
     params.set("riwayat", "1");
     router.replace(`?${params.toString()}`, { scroll: false });
@@ -162,17 +404,11 @@ export function TransactionFinancialSummary({
     router.replace(query ? `?${query}` : pathname, { scroll: false });
   };
 
-  // Calculations
-  const isLunas = sisaPelunasan === 0;
-  const percentPaid = Math.min(
-    100,
-    Math.round((totalPaid / (hargaDeal || 1)) * 100)
-  );
+  const isLunas = sisaPelunasan <= 0;
+  const rawPercent = hargaDeal > 0 ? (totalPaid / hargaDeal) * 100 : 0;
+  const percentPaid = isLunas ? 100 : Math.max(0, Math.min(99, Math.floor(rawPercent)));
 
-  const validPayments = useMemo(
-    () => payments.filter((p) => !p.isVoid),
-    [payments]
-  );
+  const validPayments = useMemo(() => payments.filter((p) => !p.isVoid), [payments]);
 
   const lastPayment = useMemo(() => {
     if (validPayments.length === 0) return null;
@@ -181,84 +417,50 @@ export function TransactionFinancialSummary({
     )[0];
   }, [validPayments]);
 
-  // Filtered payments for sheet
-  const filteredPayments = useMemo(() => {
-    return payments.filter((p) => {
-      if (!showVoid && p.isVoid) return false;
-      if (selectedFilter !== "ALL" && p.jenis !== selectedFilter) return false;
-      return true;
-    });
-  }, [payments, selectedFilter, showVoid]);
-
-  // Kwitansi download handler
-  const handleDownloadKwitansi = async (paymentId: number, noKwitansi: string) => {
-    if (downloadingId !== null) return;
-    setDownloadingId(paymentId);
-    const toastId = toast.loading(`Mempersiapkan kwitansi ${noKwitansi}...`);
-
-    try {
-      const res = await fetch(
-        `/api/documents/kwitansi?transactionId=${transaksiId}&pembayaranId=${paymentId}`
-      );
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(errText || "Gagal mengunduh kwitansi.");
-      }
-
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Kwitansi-${noKwitansi || paymentId}.docx`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-
-      toast.success(`Kwitansi ${noKwitansi} berhasil diunduh!`, { id: toastId });
-    } catch (err: unknown) {
-      toast.error(
-        err instanceof Error ? err.message : "Terjadi kesalahan saat mengunduh.",
-        { id: toastId }
-      );
-    } finally {
-      setDownloadingId(null);
-    }
-  };
-
   return (
     <>
-      {/* ─── 1. KARTU PEMBAYARAN PADAT (MOBILE & DESKTOP) ─── */}
-      <div className="bg-white rounded-xl border border-mist shadow-2xs p-4 sm:p-5 space-y-3">
-        {/* Header: Label + Status */}
+      {/* ─── 1. KARTU RINGKASAN ─── */}
+      <section className="bg-white rounded-xl border border-mist shadow-2xs p-3 sm:p-5 space-y-3 sm:space-y-4">
+        {/* Header */}
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-teal-50 text-deep-teal flex items-center justify-center shrink-0">
-              <CreditCard className="w-4 h-4" />
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-teal-50 text-deep-teal flex items-center justify-center shrink-0">
+              <CreditCard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
-            <h2 className="text-sm font-bold text-carbon-ink tracking-tight">
-              Pembayaran
-            </h2>
+            <h2 className="text-sm font-bold text-carbon-ink tracking-tight">Pembayaran</h2>
           </div>
 
-          <div>
-            {isLunas ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                Lunas Penuh
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
-                Belum Lunas
-              </span>
-            )}
-          </div>
+          {isLunas ? (
+            <span className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
+              <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-600" />
+              Lunas
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+              <AlertCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-600" />
+              Belum lunas
+            </span>
+          )}
         </div>
 
-        {/* Progress Bar & Nominal */}
-        <div className="space-y-1.5">
-          <div className="h-2.5 w-full rounded-full bg-bone overflow-hidden border border-mist/40">
+        {/* Nominal + progres */}
+        <div className="space-y-1.5 sm:space-y-2">
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] sm:text-xs text-slate">Sudah dibayar</p>
+              <p className="text-lg sm:text-2xl font-bold text-carbon-ink tabular-nums leading-tight break-words">
+                {formatCurrency(totalPaid)}
+              </p>
+            </div>
+            <p className="font-mono text-xs sm:text-sm font-bold text-slate shrink-0 pb-0.5">
+              {percentPaid}%
+            </p>
+          </div>
+
+          <div
+            role="progressbar"
+            className="h-1.5 sm:h-2 w-full rounded-full bg-bone overflow-hidden border border-mist/40"
+          >
             <div
               className={`h-full rounded-full transition-all duration-500 ${isLunas ? "bg-emerald-600" : "bg-deep-teal"
                 }`}
@@ -266,52 +468,58 @@ export function TransactionFinancialSummary({
             />
           </div>
 
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-carbon-ink">
-              {formatRupiahCompact(totalPaid)} dari {formatRupiahCompact(hargaDeal)}
+          <p className="text-[11px] sm:text-xs text-slate">
+            dari harga deal{" "}
+            <span className="font-semibold text-carbon-ink tabular-nums">
+              {formatCurrency(hargaDeal)}
             </span>
-            <span className="font-mono font-bold text-slate">
-              {percentPaid}%
-            </span>
+          </p>
+        </div>
+
+        {/* Sisa */}
+        {!isLunas && (
+          <div className="rounded-lg bg-bone/50 border border-mist/60 px-2.5 py-2 sm:px-3 sm:py-2.5 space-y-1 sm:space-y-1.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-[11px] sm:text-xs text-slate">Sisa pelunasan</span>
+              <span className="text-xs sm:text-sm font-bold text-carbon-ink tabular-nums">
+                {formatCurrency(sisaPelunasan)}
+              </span>
+            </div>
+            {(sisaItj > 0 || sisaDp > 0) && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {sisaItj > 0 && (
+                  <span className="px-1.5 sm:px-2 py-0.5 rounded border border-amber-200 bg-amber-50 text-[10px] sm:text-[11px] font-semibold text-amber-800">
+                    Kurang ITJ {formatRupiahCompact(sisaItj)}
+                  </span>
+                )}
+                {sisaDp > 0 && (
+                  <span className="px-1.5 sm:px-2 py-0.5 rounded border border-blue-200 bg-blue-50 text-[10px] sm:text-[11px] font-semibold text-blue-800">
+                    Kurang DP {formatRupiahCompact(sisaDp)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
-        </div>
+        )}
 
-        {/* Sisa per jenis */}
-        <div className="text-xs text-slate font-medium flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          {sisaItj > 0 && (
-            <>
-              <span>Sisa ITJ {formatRupiahCompact(sisaItj)}</span>
-              <span className="text-mist" aria-hidden="true">·</span>
-            </>
-          )}
-          {sisaDp > 0 && (
-            <>
-              <span>Sisa DP {formatRupiahCompact(sisaDp)}</span>
-              <span className="text-mist" aria-hidden="true">·</span>
-            </>
-          )}
-          <span>Sisa pelunasan {formatRupiahCompact(sisaPelunasan)}</span>
-        </div>
-
-        {/* Pembayaran Terakhir */}
-        <div className="text-xs text-slate flex items-center gap-1.5 pt-0.5">
-          <Clock className="w-3.5 h-3.5 text-steel shrink-0" />
+        {/* Pembayaran terakhir */}
+        <p className="text-[11px] sm:text-xs text-slate flex items-start gap-1.5">
+          <Clock className="w-3.5 h-3.5 text-steel shrink-0 mt-px" />
           {lastPayment ? (
             <span>
-              Terakhir:{" "}
+              Terakhir{" "}
               <strong className="text-carbon-ink font-semibold">
                 {formatDateShort(lastPayment.tanggal)}
-              </strong>{" "}
-              · {formatRupiahCompact(lastPayment.nominal)}{" "}
-              <span className="text-slate">({lastPayment.jenis})</span>
+              </strong>
+              , {formatCurrency(lastPayment.nominal)} ({lastPayment.jenis})
             </span>
           ) : (
-            <span>Terakhir: Belum ada mutasi pembayaran</span>
+            <span>Belum ada pembayaran tercatat</span>
           )}
-        </div>
+        </p>
 
-        {/* Action Buttons */}
-        {/* <div className="flex items-center gap-2 pt-1 flex-wrap">
+        {/* Aksi */}
+        <div className={`grid gap-2 pt-1 sm:pt-0 ${canEdit ? "grid-cols-2" : "grid-cols-1"} sm:flex`}>
           {canEdit && (
             <PembayaranModal
               transaksiId={transaksiId}
@@ -320,213 +528,93 @@ export function TransactionFinancialSummary({
               trigger={
                 <Button
                   type="button"
-                  size="sm"
-                  className="bg-deep-teal hover:bg-teal-900 text-white text-xs h-8 font-semibold gap-1.5 shadow-2xs"
+                  className="h-9 sm:h-10 w-full sm:w-auto bg-deep-teal hover:bg-teal-900 text-white text-[13px] sm:text-sm font-semibold gap-1 sm:gap-1.5 shadow-2xs"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>+ Catat Pembayaran</span>
+                  <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  <span>Catat bayar</span>
                 </Button>
               }
             />
           )}
-
           <Button
             type="button"
             variant="outline"
-            size="sm"
             onClick={handleOpenRiwayat}
-            className="text-xs h-8 text-graphite border-mist gap-1.5 hover:bg-bone/60"
+            className="h-9 sm:h-10 w-full sm:w-auto text-[13px] sm:text-sm text-graphite border-mist gap-1 sm:gap-1.5 hover:bg-bone/60"
           >
-            <Receipt className="w-3.5 h-3.5 text-deep-teal" />
+            <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-deep-teal" />
             <span>Riwayat ({validPayments.length})</span>
           </Button>
-        </div> */}
-      </div>
+        </div>
+      </section>
 
-      {/* ─── 2. MOBILE BOTTOM SHEET RIWAYAT PEMBAYARAN (< lg) ─── */}
+      {/* ─── 2. BOTTOM SHEET RIWAYAT (< lg) ─── */}
       <Sheet open={isRiwayatOpen} onOpenChange={(open) => !open && handleCloseRiwayat()}>
         <SheetContent
           side="bottom"
-          className="p-0 max-h-[92dvh] flex flex-col rounded-t-2xl border-t border-mist bg-white shadow-2xl"
+          className="p-0 h-[88dvh] max-h-[92dvh] flex flex-col rounded-t-xl sm:rounded-t-2xl border-t border-mist bg-white shadow-2xl"
         >
-          {/* Drag handle */}
-          <div className="pt-2.5 pb-1 flex justify-center shrink-0">
-            <div className="w-10 h-1 bg-slate-300 rounded-full" />
-          </div>
-
-          {/* Sticky Header */}
-          <div className="px-4 py-3 border-b border-mist/80 bg-white shrink-0 space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <SheetTitle className="text-base font-bold text-carbon-ink tracking-tight flex items-center gap-2">
-                  <Receipt className="w-4 h-4 text-deep-teal" />
-                  <span>Riwayat Pembayaran</span>
-                </SheetTitle>
-                <p className="text-xs text-slate mt-0.5">
-                  Total masuk:{" "}
-                  <strong className="text-emerald-700 font-mono font-bold">
-                    {formatCurrency(totalPaid)}
-                  </strong>{" "}
-                  · {validPayments.length} transaksi sah
-                </p>
-              </div>
-
-              {/* {canEdit && (
-                <PembayaranModal
-                  transaksiId={transaksiId}
-                  sisaItj={sisaItj}
-                  sisaDp={sisaDp}
-                  trigger={
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="bg-deep-teal hover:bg-teal-900 text-white text-xs h-7 px-2.5 font-semibold gap-1 shadow-2xs"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Catat</span>
-                    </Button>
-                  }
-                />
-              )} */}
+          {/* Header */}
+          <div className="px-3 sm:px-4 pt-3 sm:pt-4 pb-2 sm:pb-3 pr-10 border-b border-mist/80 shrink-0 space-y-2 sm:space-y-3">
+            <div>
+              <SheetTitle className="text-sm sm:text-base font-bold text-carbon-ink tracking-tight flex items-center gap-1.5 sm:gap-2">
+                <Receipt className="w-4 h-4 text-deep-teal" />
+                Riwayat pembayaran
+              </SheetTitle>
+              <SheetDescription className="text-[11px] sm:text-xs text-slate mt-0.5 sm:mt-1">
+                Total masuk{" "}
+                <strong className="text-emerald-700 font-mono font-bold tabular-nums">
+                  {formatCurrency(totalPaid)}
+                </strong>
+                <span className="mx-1.5 text-fog" aria-hidden="true">•</span>
+                {validPayments.length} sah
+              </SheetDescription>
             </div>
 
-            {/* Filter Chips & Void Toggle */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-mist/60">
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-xs no-scrollbar">
-                {["ALL", "ITJ", "DP", "CICILAN", "PELUNASAN"].map((opt) => {
-                  const isSel = selectedFilter === opt;
-                  const label = opt === "ALL" ? "Semua" : opt;
-                  return (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => setSelectedFilter(opt)}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all shrink-0 cursor-pointer ${isSel
-                        ? "bg-deep-teal text-white shadow-2xs"
-                        : "bg-bone text-graphite hover:bg-mist/50 border border-mist/60"
-                        }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <label
-                htmlFor="toggle-void-mobile"
-                className="flex items-center gap-1.5 text-[11px] font-medium text-slate cursor-pointer select-none"
-              >
-                <input
-                  id="toggle-void-mobile"
-                  type="checkbox"
-                  checked={showVoid}
-                  onChange={(e) => setShowVoid(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded text-deep-teal focus:ring-deep-teal"
-                />
-                <span>Tampilkan void</span>
-              </label>
-            </div>
+            <PaymentFilters
+              filter={filter}
+              onFilter={setFilter}
+              showVoid={showVoid}
+              onShowVoid={setShowVoid}
+              bleed
+            />
           </div>
 
-          {/* Scrollable Card List for Mobile */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            {filteredPayments.length === 0 ? (
-              <div className="py-12 text-center text-xs text-slate space-y-2">
-                <FileSpreadsheet className="w-8 h-8 text-steel mx-auto" />
-                <p className="font-semibold text-carbon-ink">
-                  Tidak ada catatan pembayaran
-                </p>
-                <p className="text-[11px] max-w-xs mx-auto">
-                  {selectedFilter !== "ALL"
-                    ? `Tidak ada transaksi bertipe ${selectedFilter}.`
-                    : "Belum ada transaksi pembayaran yang dicatat."}
-                </p>
-              </div>
+          {/* Daftar */}
+          <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-2 sm:space-y-3">
+            {filtered.length === 0 ? (
+              <PaymentEmpty filter={filter} compact />
             ) : (
-              filteredPayments.map((bayar) => (
-                <div
+              filtered.map((bayar) => (
+                <PaymentCard
                   key={bayar.id}
-                  className={`p-3.5 rounded-xl border transition-all space-y-2 text-xs ${bayar.isVoid
-                    ? "border-rose-200 bg-rose-50/40 text-slate"
-                    : "border-mist bg-white shadow-2xs"
-                    }`}
-                >
-                  {/* Top Row: Tanggal & Nominal */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-slate text-[11px]">
-                      {formatDateShort(bayar.tanggal)}
-                    </span>
-                    <span
-                      className={`font-mono font-bold text-sm ${bayar.isVoid
-                        ? "line-through text-rose-500"
-                        : "text-carbon-ink"
-                        }`}
-                    >
-                      {formatCurrency(bayar.nominal)}
-                    </span>
-                  </div>
-
-                  {/* Middle Row: Badge, Kwitansi, Penerima */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-mist/60">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold border ${getJenisBadgeStyle(
-                          bayar.jenis
-                        )}`}
-                      >
-                        {bayar.jenis}
-                      </span>
-                      <span className="font-mono text-[11px] text-slate">
-                        {bayar.noKwitansi}
-                      </span>
-                      {bayar.isVoid && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-                          VOID
-                        </span>
-                      )}
-                    </div>
-
-                    <span className="text-[11px] text-graphite">
-                      Penerima: <strong>{bayar.penerima}</strong>
-                    </span>
-                  </div>
-
-                  {/* Bottom Row: Full Note, Void Reason & Print Button */}
-                  <div className="pt-1.5 flex flex-col gap-2">
-                    {bayar.catatan && (
-                      <p className="text-[11px] text-carbon-ink leading-relaxed break-words bg-bone/40 p-2 rounded-lg border border-mist/40">
-                        {bayar.catatan}
-                      </p>
-                    )}
-
-                    {bayar.isVoid && bayar.voidReason && (
-                      <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800 leading-snug">
-                        <strong>Alasan Void:</strong> {bayar.voidReason}
-                      </div>
-                    )}
-
-                    {!bayar.isVoid && (
-                      <div className="flex justify-end pt-0.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={downloadingId === bayar.id}
-                          onClick={() =>
-                            handleDownloadKwitansi(bayar.id, bayar.noKwitansi)
-                          }
-                          className="h-7 text-xs px-2.5 font-semibold text-deep-teal border-mist hover:bg-teal-50 gap-1.5"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          <span>Cetak</span>
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  bayar={bayar}
+                  downloading={downloadingId === bayar.id}
+                  onDownload={download}
+                />
               ))
             )}
           </div>
+
+          {/* Footer aksi */}
+          {canEdit && (
+            <div className="shrink-0 border-t border-mist/80 bg-white px-3 sm:px-4 pt-2.5 sm:pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <PembayaranModal
+                transaksiId={transaksiId}
+                sisaItj={sisaItj}
+                sisaDp={sisaDp}
+                trigger={
+                  <Button
+                    type="button"
+                    className="h-10 sm:h-11 w-full bg-deep-teal hover:bg-teal-900 text-white text-[13px] sm:text-sm font-semibold gap-1.5 shadow-2xs"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Catat pembayaran</span>
+                  </Button>
+                }
+              />
+            </div>
+          )}
         </SheetContent>
       </Sheet>
     </>
@@ -534,16 +622,13 @@ export function TransactionFinancialSummary({
 }
 
 // --------------------------------------------------
-// Desktop Inline Payment History Table (>= lg)
+// Riwayat inline: tabel (>= md), kartu (< md)
 // --------------------------------------------------
 
 export function TransactionPaymentTable({
   transaksiId,
-  sisaItj,
-  sisaDp,
   totalPaid,
   payments = [],
-  canEdit = true,
 }: {
   transaksiId: number;
   sisaItj: number;
@@ -552,233 +637,146 @@ export function TransactionPaymentTable({
   payments?: PlainPaymentItem[];
   canEdit?: boolean;
 }) {
-  const [selectedFilter, setSelectedFilter] = useState<string>("ALL");
-  const [showVoid, setShowVoid] = useState<boolean>(false);
-  const [downloadingId, setDownloadingId] = useState<number | null>(null);
-
-  const filteredPayments = useMemo(() => {
-    return payments.filter((p) => {
-      if (!showVoid && p.isVoid) return false;
-      if (selectedFilter !== "ALL" && p.jenis !== selectedFilter) return false;
-      return true;
-    });
-  }, [payments, selectedFilter, showVoid]);
-
-  const handleDownloadKwitansi = async (paymentId: number, noKwitansi: string) => {
-    if (downloadingId !== null) return;
-    setDownloadingId(paymentId);
-    const toastId = toast.loading(`Mempersiapkan kwitansi ${noKwitansi}...`);
-
-    try {
-      const res = await fetch(
-        `/api/documents/kwitansi?transactionId=${transaksiId}&pembayaranId=${paymentId}`
-      );
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(errText || "Gagal mengunduh kwitansi.");
-      }
-
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Kwitansi-${noKwitansi || paymentId}.docx`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-
-      toast.success(`Kwitansi ${noKwitansi} berhasil diunduh!`, { id: toastId });
-    } catch (err: unknown) {
-      toast.error(
-        err instanceof Error ? err.message : "Terjadi kesalahan saat mengunduh.",
-        { id: toastId }
-      );
-    } finally {
-      setDownloadingId(null);
-    }
-  };
+  const { filter, setFilter, showVoid, setShowVoid, filtered } =
+    usePaymentFilters(payments);
+  const { downloadingId, download } = useKwitansiDownload(transaksiId);
 
   return (
-    <div
+    <section
       id="riwayat-pembayaran"
-      className="bg-white rounded-xl border border-mist shadow-2xs overflow-hidden"
+      className="bg-white rounded-xl border border-mist shadow-2xs overflow-hidden scroll-mt-20"
     >
-      {/* Table Header */}
-      <div className="p-5 border-b border-mist flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-teal-50 text-deep-teal flex items-center justify-center shrink-0">
-            <Receipt className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-carbon-ink tracking-tight">
-              Riwayat Pembayaran &amp; Kwitansi
-            </h3>
-            <p className="text-xs text-slate mt-0.5">
-              Total Penerimaan Masuk:{" "}
-              <strong className="font-mono font-bold text-emerald-700">
-                {formatCurrency(totalPaid)}
-              </strong>
-            </p>
-          </div>
+      {/* Header */}
+      <div className="p-3 sm:p-5 border-b border-mist flex items-center gap-2 sm:gap-2.5">
+        <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-teal-50 text-deep-teal flex items-center justify-center shrink-0">
+          <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </div>
-
-        {/* {canEdit && (
-          <PembayaranModal
-            transaksiId={transaksiId}
-            sisaItj={sisaItj}
-            sisaDp={sisaDp}
-            trigger={
-              <Button
-                size="sm"
-                className="inline-flex items-center gap-1.5 bg-slate-900 text-white hover:bg-slate-800 text-xs font-semibold shadow-xs"
-              >
-                <Plus className="w-3.5 h-3.5 text-teal-400" />
-                <span>+ Input Pembayaran</span>
-              </Button>
-            }
-          />
-        )} */}
-      </div>
-
-      {/* Filter Row */}
-      <div className="px-5 py-3 border-b border-mist/80 bg-bone/30 flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-1.5">
-          {["ALL", "ITJ", "DP", "CICILAN", "PELUNASAN"].map((opt) => {
-            const isSel = selectedFilter === opt;
-            const label = opt === "ALL" ? "Semua" : opt;
-            return (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => setSelectedFilter(opt)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${isSel
-                  ? "bg-deep-teal text-white shadow-2xs"
-                  : "bg-white text-graphite hover:bg-bone border border-mist/80"
-                  }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-
-        <label
-          htmlFor="toggle-void-desktop"
-          className="flex items-center gap-1.5 text-xs font-medium text-slate cursor-pointer select-none"
-        >
-          <input
-            id="toggle-void-desktop"
-            type="checkbox"
-            checked={showVoid}
-            onChange={(e) => setShowVoid(e.target.checked)}
-            className="w-3.5 h-3.5 rounded text-deep-teal focus:ring-deep-teal"
-          />
-          <span>Tampilkan void</span>
-        </label>
-      </div>
-
-      {/* Desktop Table View */}
-      {filteredPayments.length === 0 ? (
-        <div className="p-12 text-center text-xs text-slate space-y-2">
-          <FileSpreadsheet className="w-10 h-10 text-steel mx-auto" />
-          <h4 className="text-sm font-semibold text-carbon-ink">
-            Belum ada data pembayaran
-          </h4>
-          <p className="text-xs text-slate max-w-sm mx-auto">
-            {selectedFilter !== "ALL"
-              ? `Tidak ditemukan transaksi pembayaran bertipe ${selectedFilter}.`
-              : "Catatan penerimaan tanda jadi (ITJ) atau uang muka (DP) akan tampil di sini."}
+        <div className="min-w-0">
+          <h3 className="text-sm sm:text-base font-bold text-carbon-ink tracking-tight">
+            Riwayat pembayaran &amp; kwitansi
+          </h3>
+          <p className="text-[11px] sm:text-xs text-slate mt-0.5">
+            Total penerimaan{" "}
+            <strong className="font-mono font-bold text-emerald-700 tabular-nums">
+              {formatCurrency(totalPaid)}
+            </strong>
           </p>
         </div>
+      </div>
+
+      {/* Filter */}
+      <div className="px-3 sm:px-5 py-2.5 sm:py-3 border-b border-mist/80 bg-bone/30">
+        <PaymentFilters
+          filter={filter}
+          onFilter={setFilter}
+          showVoid={showVoid}
+          onShowVoid={setShowVoid}
+        />
+      </div>
+
+      {filtered.length === 0 ? (
+        <PaymentEmpty filter={filter} />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-bone/60 border-b border-mist text-slate font-semibold uppercase tracking-wider text-[11px]">
-              <tr>
-                <th className="px-5 py-3">Tanggal</th>
-                <th className="px-5 py-3">Jenis &amp; Kwitansi</th>
-                <th className="px-5 py-3">Nominal</th>
-                <th className="px-5 py-3">Admin Penerima</th>
-                <th className="px-5 py-3">Catatan / Keterangan</th>
-                <th className="px-5 py-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-mist">
-              {filteredPayments.map((bayar) => (
-                <tr
-                  key={bayar.id}
-                  className={`hover:bg-bone/30 transition-colors ${bayar.isVoid ? "opacity-60 bg-rose-50/20" : ""
-                    }`}
-                >
-                  <td className="px-5 py-3.5 text-slate font-medium whitespace-nowrap">
-                    {formatDateShort(bayar.tanggal)}
-                  </td>
+        <>
+          {/* < md: kartu */}
+          <div className="md:hidden p-3 sm:p-4 space-y-2 sm:space-y-3">
+            {filtered.map((bayar) => (
+              <PaymentCard
+                key={bayar.id}
+                bayar={bayar}
+                downloading={downloadingId === bayar.id}
+                onDownload={download}
+              />
+            ))}
+          </div>
 
-                  <td className="px-5 py-3.5 whitespace-nowrap">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${getJenisBadgeStyle(
-                          bayar.jenis
-                        )}`}
-                      >
-                        {bayar.jenis}
-                      </span>
-                      <span className="font-mono text-slate text-[11px]">
-                        {bayar.noKwitansi}
-                      </span>
-                      {bayar.isVoid && (
-                        <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
-                          VOID
+          {/* >= md: tabel */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-bone/60 border-b border-mist text-slate font-semibold text-[11px]">
+                <tr>
+                  <th className="px-5 py-3 font-semibold">Tanggal</th>
+                  <th className="px-5 py-3 font-semibold">Jenis &amp; kwitansi</th>
+                  <th className="px-5 py-3 font-semibold text-right">Nominal</th>
+                  <th className="px-5 py-3 font-semibold">Penerima</th>
+                  <th className="px-5 py-3 font-semibold">Catatan</th>
+                  <th className="px-5 py-3 font-semibold text-right">
+                    <span className="sr-only">Aksi</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-mist">
+                {filtered.map((bayar) => (
+                  <tr
+                    key={bayar.id}
+                    className={`transition-colors ${bayar.isVoid ? "bg-rose-50/30" : "hover:bg-bone/30"
+                      }`}
+                  >
+                    <td className="px-5 py-3.5 text-slate font-medium whitespace-nowrap">
+                      {formatDateShort(bayar.tanggal)}
+                    </td>
+
+                    <td className="px-5 py-3.5 whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        <JenisBadge jenis={bayar.jenis} />
+                        <span className="font-mono text-slate text-[11px]">
+                          {bayar.noKwitansi}
                         </span>
-                      )}
-                    </div>
-                  </td>
+                        {bayar.isVoid && <VoidBadge />}
+                      </div>
+                    </td>
 
-                  <td className="px-5 py-3.5 font-mono font-bold text-carbon-ink whitespace-nowrap">
-                    <span className={bayar.isVoid ? "line-through text-rose-500" : ""}>
-                      {formatCurrency(bayar.nominal)}
-                    </span>
-                  </td>
+                    <td className="px-5 py-3.5 font-mono font-bold text-right whitespace-nowrap tabular-nums">
+                      <span
+                        className={
+                          bayar.isVoid ? "line-through text-rose-500" : "text-carbon-ink"
+                        }
+                      >
+                        {formatCurrency(bayar.nominal)}
+                      </span>
+                    </td>
 
-                  <td className="px-5 py-3.5 text-graphite whitespace-nowrap">
-                    {bayar.penerima}
-                  </td>
+                    <td className="px-5 py-3.5 text-graphite whitespace-nowrap">
+                      {bayar.penerima}
+                    </td>
 
-                  <td className="px-5 py-3.5 text-slate max-w-sm">
-                    <div className="space-y-1">
-                      <p className="leading-relaxed">{bayar.catatan || "-"}</p>
+                    <td className="px-5 py-3.5 text-slate max-w-xs">
+                      <p className="leading-relaxed line-clamp-2 break-words">
+                        {bayar.catatan || "-"}
+                      </p>
                       {bayar.isVoid && bayar.voidReason && (
-                        <p className="text-[11px] text-rose-600 font-semibold italic">
-                          Alasan Void: {bayar.voidReason}
+                        <p className="text-[11px] text-rose-700 font-semibold mt-1">
+                          Alasan void: {bayar.voidReason}
                         </p>
                       )}
-                    </div>
-                  </td>
+                    </td>
 
-                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                    {!bayar.isVoid && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={downloadingId === bayar.id}
-                        onClick={() =>
-                          handleDownloadKwitansi(bayar.id, bayar.noKwitansi)
-                        }
-                        className="h-7 text-xs px-2.5 font-semibold text-deep-teal border-mist hover:bg-teal-50 gap-1.5"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>Cetak</span>
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                      {!bayar.isVoid && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={downloadingId === bayar.id}
+                          onClick={() => download(bayar.id, bayar.noKwitansi)}
+                          className="h-8 text-xs px-3 font-semibold text-deep-teal border-mist hover:bg-teal-50 gap-1.5"
+                        >
+                          {downloadingId === bayar.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                          <span>Unduh</span>
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
-    </div>
+    </section>
   );
 }

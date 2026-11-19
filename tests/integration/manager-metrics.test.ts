@@ -243,7 +243,7 @@ describe("Manager Dashboard & Reports Integration Metrics (Local DB)", () => {
         harga_deal: 200000000,
         target_itj: 1000000,
         target_dp: 10000000,
-        tahap_detail: TahapDetail.AKAD_KREDIT,
+        tahap_detail: TahapDetail.AKAD,
         closing_at: parseDateOnlyUTC("2026-10-31"), // October 31
       },
     });
@@ -284,7 +284,7 @@ describe("Manager Dashboard & Reports Integration Metrics (Local DB)", () => {
         harga_deal: 250000000,
         target_itj: 1000000,
         target_dp: 10000000,
-        tahap_detail: TahapDetail.AKAD_KREDIT,
+        tahap_detail: TahapDetail.AKAD,
         closing_at: parseDateOnlyUTC("2026-11-01"), // November 1
       },
     });
@@ -433,7 +433,7 @@ describe("Manager Dashboard & Reports Integration Metrics (Local DB)", () => {
         harga_deal: 200000000,
         target_itj: 1000000,
         target_dp: 10000000,
-        tahap_detail: TahapDetail.AKAD_KREDIT,
+        tahap_detail: TahapDetail.AKAD,
         closing_at: parseDateOnlyUTC("2026-10-15"),
       },
     });
@@ -491,7 +491,7 @@ describe("Manager Dashboard & Reports Integration Metrics (Local DB)", () => {
         harga_deal: 200000000,
         target_itj: 1000000,
         target_dp: 10000000,
-        tahap_detail: TahapDetail.AKAD_KREDIT,
+        tahap_detail: TahapDetail.AKAD,
         closing_at: parseDateOnlyUTC("2026-10-02"),
       },
     });
@@ -521,7 +521,7 @@ describe("Manager Dashboard & Reports Integration Metrics (Local DB)", () => {
         harga_deal: 200000000,
         target_itj: 1000000,
         target_dp: 10000000,
-        tahap_detail: TahapDetail.AKAD_KREDIT,
+        tahap_detail: TahapDetail.AKAD,
         closing_at: parseDateOnlyUTC("2026-10-08"),
       },
     });
@@ -595,7 +595,7 @@ describe("Manager Dashboard & Reports Integration Metrics (Local DB)", () => {
         harga_deal: 220000000,
         target_itj: 1000000,
         target_dp: 10000000,
-        tahap_detail: TahapDetail.AKAD_KREDIT,
+        tahap_detail: TahapDetail.AKAD,
         closing_at: parseDateOnlyUTC("2026-11-15"), // Closes in November
       },
     });

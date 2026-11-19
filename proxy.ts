@@ -12,7 +12,7 @@ type Role =
 // ==========================================
 // MAPPING DASHBOARD SPESIFIK PER ROLE
 // ==========================================
-const roleDashboards: Record<Role, string> = {
+export const roleDashboards: Record<Role, string> = {
     ADMIN: "/admin/dashboard",
     MARKETING: "/marketing/dashboard",
     DIGITAL_MARKETING: "/digital-marketing/dashboard",
@@ -26,7 +26,7 @@ const roleDashboards: Record<Role, string> = {
  * Karena menggunakan arsitektur folder per role,
  * kita cukup memproteksi base path-nya saja.
  */
-const protectedRoutes: Record<string, Role[]> = {
+export const protectedRoutes: Record<string, Role[]> = {
     // Admin path: Bisa diakses Admin, Manager, dan Director (untuk pengawasan)
     "/admin": ["ADMIN", "MANAGER", "DIRECTOR"],
 
@@ -54,7 +54,7 @@ const protectedRoutes: Record<string, Role[]> = {
  * Cari permission berdasarkan pathname.
  * Contoh: /admin/pemberkasan/123 -> Cocok dengan "/admin"
  */
-function getAllowedRoles(pathname: string): Role[] | undefined {
+export function getAllowedRoles(pathname: string): Role[] | undefined {
     const matchedRoute = Object.keys(protectedRoutes)
         .sort((a, b) => b.length - a.length)
         .find(

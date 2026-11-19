@@ -41,7 +41,7 @@ import type { PengajuanKPRItem } from "@/components/forms/kpr-submission-section
 export const STATUS_LABEL: Record<StatusPengajuanKPRType, string> = {
   DIAJUKAN: "Diajukan",
   WAWANCARA: "Wawancara",
-  OTS: "On The Spot (OTS)",
+  OTS: "OTS",
   VERIFIKASI: "Verifikasi",
   SP3K: "SP3K Terbit",
   DITOLAK: "Ditolak",
@@ -63,6 +63,7 @@ export interface KprBankCardProps {
   canEdit?: boolean;
   isReadOnly?: boolean;
   isChosenBank?: boolean;
+  onGantiPemohon?: (submission: PengajuanKPRItem) => void;
 }
 
 export function KprBankCard({
@@ -92,13 +93,11 @@ export function KprBankCard({
 
   const handleNextStatus = (targetStatus: StatusPengajuanKPRType) => {
     if (!canEdit || isReadOnly) return;
-
     startTransition(async () => {
       const res = await updateStatusPengajuanKPR({
         pengajuanId: submission.id,
         status: targetStatus,
       });
-
       if (res.success) {
         toast.success(res.message || `Status diubah ke ${STATUS_LABEL[targetStatus]}.`);
         router.refresh();
@@ -114,15 +113,13 @@ export function KprBankCard({
       toast.error("Alasan penolakan bank wajib diisi (minimal 3 karakter).");
       return;
     }
-
     startTransition(async () => {
       const res = await tolakPengajuanKPR({
         pengajuanId: submission.id,
         alasanPenolakan: alasan.trim(),
       });
-
       if (res.success) {
-        toast.success(res.message || "Pengajuan KPR ditandai Ditolak.");
+        toast.success(res.message || "Pengajuan ditandai Ditolak.");
         setIsRejectOpen(false);
         setAlasan("");
         router.refresh();
@@ -138,16 +135,14 @@ export function KprBankCard({
       toast.error("Alasan pembatalan wajib diisi (minimal 3 karakter).");
       return;
     }
-
     startTransition(async () => {
       const res = await updateStatusPengajuanKPR({
         pengajuanId: submission.id,
         status: "DIBATALKAN",
         catatan: alasan.trim(),
       });
-
       if (res.success) {
-        toast.success(res.message || "Pengajuan KPR dibatalkan.");
+        toast.success(res.message || "Pengajuan dibatalkan.");
         setIsCancelOpen(false);
         setAlasan("");
         router.refresh();
@@ -161,20 +156,19 @@ export function KprBankCard({
     submission.status === "DITOLAK" || submission.status === "DIBATALKAN";
 
   return (
-    <div
-      className={`rounded-xl border p-4 sm:p-5 shadow-2xs space-y-3.5 transition-all ${
-        isChosenBank
-          ? "border-teal-300 bg-teal-50/20 ring-1 ring-teal-200"
-          : isTerminal
-          ? "border-mist bg-bone/30 opacity-75"
-          : "border-mist bg-white"
-      }`}
+    <article
+      className={`relative rounded-xl border p-3.5 sm:p-4 shadow-subtle flex flex-col gap-3 transition-colors ${isChosenBank
+        ? "border-emerald-300 bg-emerald-50/30 ring-1 ring-emerald-200"
+        : isTerminal
+          ? "border-mist bg-bone/30 opacity-80"
+          : "border-mist bg-white hover:border-slate-300"
+        }`}
     >
-      {/* Header: Bank name, Chosen badge, status badge, menu */}
+      {/* ─── Header: Bank, Status, Action Menu ─── */}
       <div className="flex items-start justify-between gap-3">
-        <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 className="text-sm sm:text-base font-bold text-carbon-ink tracking-tight truncate">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h4 className="text-sm font-bold text-carbon-ink tracking-tight truncate">
               {submission.bank.nama}
             </h4>
             {submission.bank.kode && (
@@ -183,79 +177,48 @@ export function KprBankCard({
               </span>
             )}
             {isChosenBank && (
-              <span className="inline-flex items-center gap-1 rounded bg-teal-100 text-teal-800 px-2 py-0.5 text-[11px] font-bold border border-teal-300">
-                <CheckCircle2 className="w-3 h-3 text-teal-700" />
-                Bank Pembiaya Terpilih
+              <span className="inline-flex items-center gap-1 rounded bg-emerald-100 text-emerald-800 px-1.5 py-0.5 text-[10px] font-bold border border-emerald-300">
+                <CheckCircle2 className="w-3 h-3" />
+                Terpilih
               </span>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate">
-            <span>Pengajuan #{submission.nomor_pengajuan}</span>
-            <span>•</span>
-            <span>
-              Diajukan:{" "}
-              <strong className="text-graphite font-medium">
-                {formatDateOnly(submission.tanggal_ajukan)}
-              </strong>
-            </span>
-            {submission.tanggal_keputusan && (
-              <>
-                <span>•</span>
-                <span>
-                  Keputusan:{" "}
-                  <strong className="text-graphite font-medium">
-                    {formatDateOnly(submission.tanggal_keputusan)}
-                  </strong>
-                </span>
-              </>
+          <p className="text-[11px] text-slate font-medium mt-1 truncate">
+            {submission.nama_pemohon_snapshot || submission.pemohon_transaksi?.nama || "Pemohon KPR"}
+            {(submission.nik_pemohon_snapshot || submission.pemohon_transaksi?.nik) && (
+              <span className="font-mono text-fog ml-1">
+                ({submission.nik_pemohon_snapshot || submission.pemohon_transaksi?.nik})
+              </span>
             )}
-          </div>
+          </p>
         </div>
 
-        {/* Right side: Status Badge + Dropdown Menu */}
         <div className="flex items-center gap-1.5 shrink-0">
           <span
-            className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${
-              STATUS_BADGE_STYLE[submission.status]
-            }`}
+            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wide ${STATUS_BADGE_STYLE[submission.status]}`}
           >
             {STATUS_LABEL[submission.status]}
           </span>
-
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label="Menu pengajuan KPR"
-              className="p-1.5 rounded-md text-slate hover:text-carbon-ink hover:bg-bone transition-colors"
+              className="p-1 rounded-md text-slate hover:text-carbon-ink hover:bg-bone transition-colors"
             >
               <MoreVertical className="w-4 h-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44 text-xs">
-              <DropdownMenuItem
-                onClick={() => setIsHistoryOpen(true)}
-                className="gap-2 cursor-pointer"
-              >
-                <History className="w-3.5 h-3.5 text-deep-teal" />
-                <span>Riwayat Status ({submission.logs?.length || 0})</span>
+              <DropdownMenuItem onClick={() => setIsHistoryOpen(true)} className="gap-2 cursor-pointer">
+                <History className="w-3.5 h-3.5 text-deep-teal" /> Riwayat Status
               </DropdownMenuItem>
-
               {canReject && (
-                <DropdownMenuItem
-                  onClick={() => setIsRejectOpen(true)}
-                  className="gap-2 text-rose-600 focus:text-rose-600 cursor-pointer"
-                >
-                  <XCircle className="w-3.5 h-3.5" />
-                  <span>Tolak Pengajuan</span>
+                <DropdownMenuItem onClick={() => setIsRejectOpen(true)} className="gap-2 text-rose-600 focus:text-rose-600 cursor-pointer">
+                  <XCircle className="w-3.5 h-3.5" /> Tolak Pengajuan
                 </DropdownMenuItem>
               )}
-
               {canCancel && (
-                <DropdownMenuItem
-                  onClick={() => setIsCancelOpen(true)}
-                  className="gap-2 text-slate-700 cursor-pointer"
-                >
-                  <Ban className="w-3.5 h-3.5" />
-                  <span>Batalkan Pengajuan</span>
+                <DropdownMenuItem onClick={() => setIsCancelOpen(true)} className="gap-2 text-slate-700 cursor-pointer">
+                  <Ban className="w-3.5 h-3.5" /> Batalkan Pengajuan
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -263,24 +226,37 @@ export function KprBankCard({
         </div>
       </div>
 
-      {/* Note or Rejection Reason if any */}
+      {/* ─── Metadata Dates ─── */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] sm:text-[11px] text-slate bg-bone/30 px-2 py-1.5 rounded-md border border-mist/50">
+        <span>Pengajuan <strong className="font-mono">#{submission.nomor_pengajuan}</strong></span>
+        <span className="text-fog">•</span>
+        <span>Diajukan: <strong className="text-graphite">{formatDateOnly(submission.tanggal_ajukan)}</strong></span>
+        {submission.tanggal_keputusan && (
+          <>
+            <span className="text-fog">•</span>
+            <span>Update: <strong className="text-graphite">{formatDateOnly(submission.tanggal_keputusan)}</strong></span>
+          </>
+        )}
+      </div>
+
+      {/* ─── Notes / Rejection Reason ─── */}
       {submission.alasan_penolakan && (
-        <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900">
-          <span className="font-semibold block text-[11px]">Alasan Penolakan Bank:</span>
+        <div className="p-2 rounded bg-rose-50 border border-rose-100 text-[11px] text-rose-900 leading-relaxed">
+          <strong className="font-bold block mb-0.5">Alasan Penolakan:</strong>
           {submission.alasan_penolakan}
         </div>
       )}
 
       {submission.catatan && !submission.alasan_penolakan && (
-        <p className="text-xs text-slate italic bg-bone/40 p-2 rounded border border-mist/50">
-          Catatan: {submission.catatan}
+        <p className="text-[11px] text-slate italic leading-relaxed border-l-2 border-mist pl-2">
+          &ldquo;{submission.catatan}&rdquo;
         </p>
       )}
 
-      {/* Actions: Primary Forward Step Button */}
+      {/* ─── Action Buttons (Langkah Selanjutnya) ─── */}
       {!isTerminal && !isReadOnly && canEdit && forwardOptions.length > 0 && (
-        <div className="pt-2 border-t border-mist/60 flex items-center justify-between gap-2 flex-wrap">
-          <span className="text-[11px] text-slate font-medium">Langkah Selanjutnya:</span>
+        <div className="pt-3 mt-auto border-t border-mist border-dashed">
+          <p className="text-[10px] uppercase tracking-wider font-bold text-slate mb-2">Update Proses:</p>
           <div className="flex items-center gap-2 flex-wrap">
             {forwardOptions.map((target) => {
               const isSp3k = target === "SP3K";
@@ -289,20 +265,20 @@ export function KprBankCard({
                   key={target}
                   type="button"
                   size="sm"
+                  variant={isSp3k ? "default" : "outline"}
                   disabled={isPending}
                   onClick={() => handleNextStatus(target)}
-                  className={`h-8 px-3 text-xs font-semibold shadow-2xs gap-1.5 ${
-                    isSp3k
-                      ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                      : "bg-deep-teal hover:bg-teal-700 text-white"
-                  }`}
+                  className={`h-7 px-2.5 text-[10px] sm:text-[11px] font-semibold gap-1.5 rounded-full ${isSp3k
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs border-transparent"
+                    : "border-mist text-graphite hover:bg-bone hover:text-carbon-ink"
+                    }`}
                 >
                   {isPending ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3 h-3 animate-spin" />
                   ) : (
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    isSp3k && <CheckCircle2 className="w-3 h-3" />
                   )}
-                  <span>Lanjut ke {STATUS_LABEL[target]}</span>
+                  Lanjut ke {STATUS_LABEL[target]}
                 </Button>
               );
             })}
@@ -310,7 +286,7 @@ export function KprBankCard({
         </div>
       )}
 
-      {/* Sheet: Riwayat Status */}
+      {/* ─── Sheets ─── (Tetap sama seperti kode asli) */}
       <Sheet open={isHistoryOpen} onOpenChange={setIsHistoryOpen}>
         <SheetContent side="bottom" className="sm:max-w-md sm:side-right sm:h-full">
           <SheetHeader>
@@ -319,19 +295,14 @@ export function KprBankCard({
                 <History className="w-4 h-4" />
               </div>
               <div>
-                <SheetTitle>Riwayat Pengajuan: {submission.bank.nama}</SheetTitle>
-                <SheetDescription>
-                  Daftar kronologis perubahan status proses permohonan KPR.
-                </SheetDescription>
+                <SheetTitle>Riwayat {submission.bank.nama}</SheetTitle>
+                <SheetDescription>Daftar kronologis permohonan KPR.</SheetDescription>
               </div>
             </div>
           </SheetHeader>
-
           <div className="py-4 space-y-3 divide-y divide-mist">
             {(!submission.logs || submission.logs.length === 0) ? (
-              <p className="text-xs text-slate text-center py-6">
-                Belum ada catatan riwayat perubahan status.
-              </p>
+              <p className="text-xs text-slate text-center py-6">Belum ada riwayat.</p>
             ) : (
               submission.logs.map((log) => (
                 <div key={log.id} className="pt-3 first:pt-0 space-y-1 text-xs">
@@ -340,20 +311,10 @@ export function KprBankCard({
                       {log.status_sebelum ? `${log.status_sebelum} → ` : ""}
                       <span className="text-deep-teal">{log.status_sesudah}</span>
                     </span>
-                    <span className="text-[11px] text-slate font-mono">
-                      {formatDateOnly(log.created_at)}
-                    </span>
+                    <span className="text-[11px] text-slate font-mono">{formatDateOnly(log.created_at)}</span>
                   </div>
-                  {log.catatan && (
-                    <p className="text-graphite text-[11px] leading-relaxed">
-                      {log.catatan}
-                    </p>
-                  )}
-                  {log.actor?.nama && (
-                    <span className="text-[10px] text-slate block">
-                      Oleh: {log.actor.nama}
-                    </span>
-                  )}
+                  {log.catatan && <p className="text-graphite text-[11px] leading-relaxed">{log.catatan}</p>}
+                  {log.actor?.nama && <span className="text-[10px] text-slate block">Oleh: {log.actor.nama}</span>}
                 </div>
               ))
             )}
@@ -361,7 +322,6 @@ export function KprBankCard({
         </SheetContent>
       </Sheet>
 
-      {/* Sheet: Tolak Pengajuan */}
       <Sheet open={isRejectOpen} onOpenChange={setIsRejectOpen}>
         <SheetContent side="bottom" className="sm:max-w-md sm:side-right sm:h-full">
           <SheetHeader>
@@ -454,6 +414,7 @@ export function KprBankCard({
           </form>
         </SheetContent>
       </Sheet>
-    </div>
+
+    </article>
   );
 }

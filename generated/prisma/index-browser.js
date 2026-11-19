@@ -216,8 +216,6 @@ exports.Prisma.CustomerScalarFieldEnum = {
   tgl_lahir: 'tgl_lahir',
   alamat_ktp: 'alamat_ktp',
   no_hp: 'no_hp',
-  status_pernikahan: 'status_pernikahan',
-  status_pekerjaan: 'status_pekerjaan',
   created_at: 'created_at',
   updated_at: 'updated_at'
 };
@@ -233,6 +231,7 @@ exports.Prisma.TransaksiScalarFieldEnum = {
   target_itj: 'target_itj',
   target_dp: 'target_dp',
   tenor_bulan: 'tenor_bulan',
+  jenis_akad: 'jenis_akad',
   tahap_detail: 'tahap_detail',
   tahap_since: 'tahap_since',
   nama_notaris: 'nama_notaris',
@@ -252,6 +251,39 @@ exports.Prisma.TransaksiScalarFieldEnum = {
   updated_at: 'updated_at'
 };
 
+exports.Prisma.RiwayatPembeliTransaksiScalarFieldEnum = {
+  id: 'id',
+  transaksi_id: 'transaksi_id',
+  pembeli_lama_id: 'pembeli_lama_id',
+  pembeli_baru_id: 'pembeli_baru_id',
+  alasan: 'alasan',
+  actor_id: 'actor_id',
+  created_at: 'created_at'
+};
+
+exports.Prisma.PemohonTransaksiScalarFieldEnum = {
+  id: 'id',
+  transaksi_id: 'transaksi_id',
+  customer_id: 'customer_id',
+  nama: 'nama',
+  nik: 'nik',
+  no_hp: 'no_hp',
+  email: 'email',
+  alamat: 'alamat',
+  pekerjaan: 'pekerjaan',
+  urutan: 'urutan',
+  is_primary: 'is_primary',
+  status: 'status',
+  verified_at: 'verified_at',
+  verified_by_id: 'verified_by_id',
+  created_by_id: 'created_by_id',
+  created_at: 'created_at',
+  updated_at: 'updated_at',
+  primary_active_transaksi_id: 'primary_active_transaksi_id',
+  status_pernikahan: 'status_pernikahan',
+  status_pekerjaan: 'status_pekerjaan'
+};
+
 exports.Prisma.BankScalarFieldEnum = {
   id: 'id',
   nama: 'nama',
@@ -265,13 +297,23 @@ exports.Prisma.BankScalarFieldEnum = {
 exports.Prisma.PengajuanKPRScalarFieldEnum = {
   id: 'id',
   transaksi_id: 'transaksi_id',
+  pemohon_transaksi_id: 'pemohon_transaksi_id',
   bank_id: 'bank_id',
   nomor_pengajuan: 'nomor_pengajuan',
   status: 'status',
+  active_bank_id: 'active_bank_id',
   tanggal_ajukan: 'tanggal_ajukan',
   tanggal_keputusan: 'tanggal_keputusan',
   alasan_penolakan: 'alasan_penolakan',
   catatan: 'catatan',
+  nama_pemohon_snapshot: 'nama_pemohon_snapshot',
+  nik_pemohon_snapshot: 'nik_pemohon_snapshot',
+  no_hp_pemohon_snapshot: 'no_hp_pemohon_snapshot',
+  email_pemohon_snapshot: 'email_pemohon_snapshot',
+  alamat_pemohon_snapshot: 'alamat_pemohon_snapshot',
+  pekerjaan_pemohon_snapshot: 'pekerjaan_pemohon_snapshot',
+  status_pernikahan_snapshot: 'status_pernikahan_snapshot',
+  status_pekerjaan_snapshot: 'status_pekerjaan_snapshot',
   created_at: 'created_at',
   updated_at: 'updated_at'
 };
@@ -286,6 +328,19 @@ exports.Prisma.PengajuanKPRLogScalarFieldEnum = {
   created_at: 'created_at'
 };
 
+exports.Prisma.RiwayatPemohonTransaksiScalarFieldEnum = {
+  id: 'id',
+  transaksi_id: 'transaksi_id',
+  pemohon_lama_id: 'pemohon_lama_id',
+  pemohon_baru_id: 'pemohon_baru_id',
+  bank_id: 'bank_id',
+  pengajuan_lama_id: 'pengajuan_lama_id',
+  pengajuan_baru_id: 'pengajuan_baru_id',
+  alasan: 'alasan',
+  actor_id: 'actor_id',
+  created_at: 'created_at'
+};
+
 exports.Prisma.TransaksiTahapLogScalarFieldEnum = {
   id: 'id',
   transaksi_id: 'transaksi_id',
@@ -296,12 +351,47 @@ exports.Prisma.TransaksiTahapLogScalarFieldEnum = {
   created_at: 'created_at'
 };
 
+exports.Prisma.DokumenPemohonScalarFieldEnum = {
+  id: 'id',
+  pemohon_transaksi_id: 'pemohon_transaksi_id',
+  jenis: 'jenis',
+  status: 'status',
+  diterima_at: 'diterima_at',
+  catatan: 'catatan',
+  created_at: 'created_at',
+  updated_at: 'updated_at'
+};
+
+exports.Prisma.DokumenTambahanPengajuanBankScalarFieldEnum = {
+  id: 'id',
+  pengajuan_kpr_id: 'pengajuan_kpr_id',
+  nama_dokumen: 'nama_dokumen',
+  status: 'status',
+  diterima_at: 'diterima_at',
+  catatan: 'catatan',
+  created_at: 'created_at',
+  updated_at: 'updated_at'
+};
+
+exports.Prisma.DokumenPengajuanBankScalarFieldEnum = {
+  id: 'id',
+  transaksi_id: 'transaksi_id',
+  pengajuan_kpr_id: 'pengajuan_kpr_id',
+  jenis: 'jenis',
+  status: 'status',
+  diterima_at: 'diterima_at',
+  catatan: 'catatan',
+  created_at: 'created_at',
+  updated_at: 'updated_at'
+};
+
 exports.Prisma.DokumenTransaksiScalarFieldEnum = {
   id: 'id',
   transaksi_id: 'transaksi_id',
   jenis: 'jenis',
   status: 'status',
   diterima_at: 'diterima_at',
+  catatan: 'catatan',
   created_at: 'created_at',
   updated_at: 'updated_at'
 };
@@ -346,6 +436,59 @@ exports.Prisma.ActivityLogScalarFieldEnum = {
   before: 'before',
   after: 'after',
   is_backfill: 'is_backfill',
+  created_at: 'created_at'
+};
+
+exports.Prisma.SprScalarFieldEnum = {
+  id: 'id',
+  nomor_spr: 'nomor_spr',
+  transaksi_id: 'transaksi_id',
+  pemohon_id: 'pemohon_id',
+  status: 'status',
+  tanggal_terbit: 'tanggal_terbit',
+  active_transaksi_id: 'active_transaksi_id',
+  nama_pemohon: 'nama_pemohon',
+  nik_pemohon: 'nik_pemohon',
+  no_hp_pemohon: 'no_hp_pemohon',
+  alamat_pemohon: 'alamat_pemohon',
+  tempat_lahir_pemohon: 'tempat_lahir_pemohon',
+  tgl_lahir_pemohon: 'tgl_lahir_pemohon',
+  pekerjaan_pemohon: 'pekerjaan_pemohon',
+  nama_pembeli: 'nama_pembeli',
+  nik_pembeli: 'nik_pembeli',
+  unit_id: 'unit_id',
+  blok: 'blok',
+  nomor_unit: 'nomor_unit',
+  nama_tipe: 'nama_tipe',
+  kategori_tipe: 'kategori_tipe',
+  luas_bangunan: 'luas_bangunan',
+  luas_tanah: 'luas_tanah',
+  harga_deal: 'harga_deal',
+  target_dp: 'target_dp',
+  target_itj: 'target_itj',
+  plafond_kpr: 'plafond_kpr',
+  tenor_bulan: 'tenor_bulan',
+  created_by_id: 'created_by_id',
+  created_at: 'created_at',
+  updated_at: 'updated_at'
+};
+
+exports.Prisma.SprSequenceScalarFieldEnum = {
+  id: 'id',
+  name: 'name',
+  last_seq: 'last_seq',
+  updated_at: 'updated_at'
+};
+
+exports.Prisma.RiwayatUnitTransaksiScalarFieldEnum = {
+  id: 'id',
+  transaksi_id: 'transaksi_id',
+  unit_lama_id: 'unit_lama_id',
+  unit_baru_id: 'unit_baru_id',
+  jenis: 'jenis',
+  swap_ref: 'swap_ref',
+  alasan: 'alasan',
+  actor_id: 'actor_id',
   created_at: 'created_at'
 };
 
@@ -415,6 +558,19 @@ exports.Prisma.TransaksiOrderByRelevanceFieldEnum = {
   catatan_admin: 'catatan_admin'
 };
 
+exports.Prisma.RiwayatPembeliTransaksiOrderByRelevanceFieldEnum = {
+  alasan: 'alasan'
+};
+
+exports.Prisma.PemohonTransaksiOrderByRelevanceFieldEnum = {
+  nama: 'nama',
+  nik: 'nik',
+  no_hp: 'no_hp',
+  email: 'email',
+  alamat: 'alamat',
+  pekerjaan: 'pekerjaan'
+};
+
 exports.Prisma.BankOrderByRelevanceFieldEnum = {
   nama: 'nama',
   kode: 'kode',
@@ -423,14 +579,41 @@ exports.Prisma.BankOrderByRelevanceFieldEnum = {
 
 exports.Prisma.PengajuanKPROrderByRelevanceFieldEnum = {
   alasan_penolakan: 'alasan_penolakan',
-  catatan: 'catatan'
+  catatan: 'catatan',
+  nama_pemohon_snapshot: 'nama_pemohon_snapshot',
+  nik_pemohon_snapshot: 'nik_pemohon_snapshot',
+  no_hp_pemohon_snapshot: 'no_hp_pemohon_snapshot',
+  email_pemohon_snapshot: 'email_pemohon_snapshot',
+  alamat_pemohon_snapshot: 'alamat_pemohon_snapshot',
+  pekerjaan_pemohon_snapshot: 'pekerjaan_pemohon_snapshot'
 };
 
 exports.Prisma.PengajuanKPRLogOrderByRelevanceFieldEnum = {
   catatan: 'catatan'
 };
 
+exports.Prisma.RiwayatPemohonTransaksiOrderByRelevanceFieldEnum = {
+  alasan: 'alasan'
+};
+
 exports.Prisma.TransaksiTahapLogOrderByRelevanceFieldEnum = {
+  catatan: 'catatan'
+};
+
+exports.Prisma.DokumenPemohonOrderByRelevanceFieldEnum = {
+  catatan: 'catatan'
+};
+
+exports.Prisma.DokumenTambahanPengajuanBankOrderByRelevanceFieldEnum = {
+  nama_dokumen: 'nama_dokumen',
+  catatan: 'catatan'
+};
+
+exports.Prisma.DokumenPengajuanBankOrderByRelevanceFieldEnum = {
+  catatan: 'catatan'
+};
+
+exports.Prisma.DokumenTransaksiOrderByRelevanceFieldEnum = {
   catatan: 'catatan'
 };
 
@@ -455,10 +638,37 @@ exports.Prisma.ActivityLogOrderByRelevanceFieldEnum = {
   action: 'action',
   summary: 'summary'
 };
+
+exports.Prisma.SprOrderByRelevanceFieldEnum = {
+  nomor_spr: 'nomor_spr',
+  nama_pemohon: 'nama_pemohon',
+  nik_pemohon: 'nik_pemohon',
+  no_hp_pemohon: 'no_hp_pemohon',
+  alamat_pemohon: 'alamat_pemohon',
+  tempat_lahir_pemohon: 'tempat_lahir_pemohon',
+  pekerjaan_pemohon: 'pekerjaan_pemohon',
+  nama_pembeli: 'nama_pembeli',
+  nik_pembeli: 'nik_pembeli',
+  blok: 'blok',
+  nomor_unit: 'nomor_unit',
+  nama_tipe: 'nama_tipe'
+};
+
+exports.Prisma.SprSequenceOrderByRelevanceFieldEnum = {
+  name: 'name'
+};
+
+exports.Prisma.RiwayatUnitTransaksiOrderByRelevanceFieldEnum = {
+  swap_ref: 'swap_ref',
+  alasan: 'alasan'
+};
 exports.Role = exports.$Enums.Role = {
   MARKETING: 'MARKETING',
+  DIGITAL_MARKETING: 'DIGITAL_MARKETING',
+  FIELD_SUPERVISOR: 'FIELD_SUPERVISOR',
   ADMIN: 'ADMIN',
-  MANAGER: 'MANAGER'
+  MANAGER: 'MANAGER',
+  DIRECTOR: 'DIRECTOR'
 };
 
 exports.KategoriUnit = exports.$Enums.KategoriUnit = {
@@ -505,6 +715,27 @@ exports.MetodeBayar = exports.$Enums.MetodeBayar = {
   CASH_TEMPO: 'CASH_TEMPO'
 };
 
+exports.JenisAkad = exports.$Enums.JenisAkad = {
+  AJB: 'AJB',
+  PPJB: 'PPJB'
+};
+
+exports.TahapDetail = exports.$Enums.TahapDetail = {
+  PEMBERKASAN: 'PEMBERKASAN',
+  PROSES_BANK: 'PROSES_BANK',
+  PEMBAYARAN_BERTAHAP: 'PEMBAYARAN_BERTAHAP',
+  PELUNASAN: 'PELUNASAN',
+  AKAD: 'AKAD',
+  BAST: 'BAST',
+  BATAL: 'BATAL'
+};
+
+exports.StatusPemohonTransaksi = exports.$Enums.StatusPemohonTransaksi = {
+  AKTIF: 'AKTIF',
+  DIGANTI: 'DIGANTI',
+  TIDAK_DIPAKAI: 'TIDAK_DIPAKAI'
+};
+
 exports.StatusPernikahan = exports.$Enums.StatusPernikahan = {
   MENIKAH: 'MENIKAH',
   BELUM_MENIKAH: 'BELUM_MENIKAH',
@@ -514,21 +745,6 @@ exports.StatusPernikahan = exports.$Enums.StatusPernikahan = {
 exports.StatusPekerjaan = exports.$Enums.StatusPekerjaan = {
   TETAP: 'TETAP',
   TIDAK_TETAP: 'TIDAK_TETAP'
-};
-
-exports.TahapDetail = exports.$Enums.TahapDetail = {
-  PENGUMPULAN_DOKUMEN: 'PENGUMPULAN_DOKUMEN',
-  PROSES_BANK: 'PROSES_BANK',
-  AKAD_KREDIT: 'AKAD_KREDIT',
-  PEMBERKASAN_LEGALITAS: 'PEMBERKASAN_LEGALITAS',
-  MENUNGGU_PELUNASAN: 'MENUNGGU_PELUNASAN',
-  PEMBERKASAN_PPJB: 'PEMBERKASAN_PPJB',
-  PEMBAYARAN_DP: 'PEMBAYARAN_DP',
-  CICILAN_BERJALAN: 'CICILAN_BERJALAN',
-  PELUNASAN: 'PELUNASAN',
-  AJB: 'AJB',
-  BAST: 'BAST',
-  BATAL: 'BATAL'
 };
 
 exports.StatusPengajuanKPR = exports.$Enums.StatusPengajuanKPR = {
@@ -557,16 +773,16 @@ exports.JenisDokumen = exports.$Enums.JenisDokumen = {
   SKU_WIRAUSAHA: 'SKU_WIRAUSAHA',
   LAPORAN_KEUANGAN: 'LAPORAN_KEUANGAN',
   LEGALITAS_LAINNYA: 'LEGALITAS_LAINNYA',
-  FORM_APLIKASI_KPR: 'FORM_APLIKASI_KPR',
-  FORM_FPPA: 'FORM_FPPA',
   PAS_FOTO: 'PAS_FOTO',
   FOTO_TEMPAT_USAHA: 'FOTO_TEMPAT_USAHA',
   DENAH_LOKASI_USAHA: 'DENAH_LOKASI_USAHA',
   FOTO_LOKASI_KERJA: 'FOTO_LOKASI_KERJA',
   DENAH_LOKASI_KERJA: 'DENAH_LOKASI_KERJA',
-  BUKU_TABUNGAN_BTN: 'BUKU_TABUNGAN_BTN',
   REKENING_KORAN_USAHA_6BLN: 'REKENING_KORAN_USAHA_6BLN',
   SPT_TAHUNAN: 'SPT_TAHUNAN',
+  FORM_APLIKASI_KPR: 'FORM_APLIKASI_KPR',
+  FORM_FPPA: 'FORM_FPPA',
+  BUKU_TABUNGAN: 'BUKU_TABUNGAN',
   SURAT_PENAWARAN_RUMAH: 'SURAT_PENAWARAN_RUMAH',
   SURAT_LUNAS_UANG_MUKA: 'SURAT_LUNAS_UANG_MUKA',
   BROSUR_SITEPLAN: 'BROSUR_SITEPLAN',
@@ -574,19 +790,21 @@ exports.JenisDokumen = exports.$Enums.JenisDokumen = {
 };
 
 exports.StatusDokumen = exports.$Enums.StatusDokumen = {
-  BELUM_LENGKAP: 'BELUM_LENGKAP',
-  LENGKAP: 'LENGKAP'
+  BELUM: 'BELUM',
+  SUDAH: 'SUDAH'
 };
 
 exports.ItemBAST = exports.$Enums.ItemBAST = {
-  PONDASI_STRUKTUR: 'PONDASI_STRUKTUR',
-  DINDING_PLESTER_CAT: 'DINDING_PLESTER_CAT',
-  ATAP_PLAFON: 'ATAP_PLAFON',
-  LANTAI_KERAMIK: 'LANTAI_KERAMIK',
-  KUSEN_PINTU_JENDELA: 'KUSEN_PINTU_JENDELA',
-  KELISTRIKAN: 'KELISTRIKAN',
-  SANITASI_AIR_POMPA: 'SANITASI_AIR_POMPA',
-  FASAD_KEBERSIHAN: 'FASAD_KEBERSIHAN'
+  PINTU: 'PINTU',
+  JENDELA: 'JENDELA',
+  DINDING: 'DINDING',
+  LANTAI: 'LANTAI',
+  DAPUR: 'DAPUR',
+  KAMAR_MANDI_WC: 'KAMAR_MANDI_WC',
+  PLAFON: 'PLAFON',
+  ATAP: 'ATAP',
+  LISTRIK: 'LISTRIK',
+  AIR: 'AIR'
 };
 
 exports.StatusBAST = exports.$Enums.StatusBAST = {
@@ -613,7 +831,21 @@ exports.ActivityEntity = exports.$Enums.ActivityEntity = {
   BAST_ITEM: 'BAST_ITEM',
   PEMBAYARAN: 'PEMBAYARAN',
   PENGAJUAN_KPR: 'PENGAJUAN_KPR',
-  UNIT: 'UNIT'
+  PEMOHON: 'PEMOHON',
+  PEMBELI: 'PEMBELI',
+  UNIT: 'UNIT',
+  SPR: 'SPR'
+};
+
+exports.StatusSpr = exports.$Enums.StatusSpr = {
+  AKTIF: 'AKTIF',
+  DIGANTIKAN: 'DIGANTIKAN',
+  DIBATALKAN: 'DIBATALKAN'
+};
+
+exports.JenisPerubahanUnit = exports.$Enums.JenisPerubahanUnit = {
+  GANTI_UNIT: 'GANTI_UNIT',
+  SWAP_UNIT: 'SWAP_UNIT'
 };
 
 exports.Prisma.ModelName = {
@@ -626,14 +858,23 @@ exports.Prisma.ModelName = {
   Itj: 'Itj',
   Customer: 'Customer',
   Transaksi: 'Transaksi',
+  RiwayatPembeliTransaksi: 'RiwayatPembeliTransaksi',
+  PemohonTransaksi: 'PemohonTransaksi',
   Bank: 'Bank',
   PengajuanKPR: 'PengajuanKPR',
   PengajuanKPRLog: 'PengajuanKPRLog',
+  RiwayatPemohonTransaksi: 'RiwayatPemohonTransaksi',
   TransaksiTahapLog: 'TransaksiTahapLog',
+  DokumenPemohon: 'DokumenPemohon',
+  DokumenTambahanPengajuanBank: 'DokumenTambahanPengajuanBank',
+  DokumenPengajuanBank: 'DokumenPengajuanBank',
   DokumenTransaksi: 'DokumenTransaksi',
   ChecklistBAST: 'ChecklistBAST',
   Pembayaran: 'Pembayaran',
-  ActivityLog: 'ActivityLog'
+  ActivityLog: 'ActivityLog',
+  Spr: 'Spr',
+  SprSequence: 'SprSequence',
+  RiwayatUnitTransaksi: 'RiwayatUnitTransaksi'
 };
 
 /**

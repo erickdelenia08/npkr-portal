@@ -13,6 +13,7 @@ import {
 import {
   getRequiredDocuments,
   summarizeDocuments,
+  evaluateKprPengajuanReadiness,
 } from "@/lib/transaksi/document-rules";
 import { logActivity } from "@/lib/activity/log";
 
@@ -184,7 +185,7 @@ export async function ajukanKPR(
       };
     }
 
-    const { transaksiId, bankId, catatan } = parsed.data;
+    const { transaksiId, pemohonTransaksiId, bankId, catatan } = parsed.data;
 
     // 2. Validasi hak akses berdasarkan transaksi
     const { adminId } = await requireCanEditKpr(transaksiId);
@@ -198,7 +199,6 @@ export async function ajukanKPR(
           unit: {
             include: { tipe: true },
           },
-          dokumen: true,
           itj: true,
         },
       });
@@ -214,7 +214,8 @@ export async function ajukanKPR(
       }
 
       if (
-        trx.tahap_detail === "AKAD_KREDIT" ||
+        trx.tahap_detail === "AKAD" ||
+        (trx.tahap_detail as string) === "AKAD_KREDIT" ||
         trx.tahap_detail === "BAST" ||
         trx.tahap_detail === "BATAL"
       ) {
@@ -224,15 +225,34 @@ export async function ajukanKPR(
       }
 
       if (
-        trx.tahap_detail !== "PENGUMPULAN_DOKUMEN" &&
+        trx.tahap_detail !== "PEMBERKASAN" &&
+        (trx.tahap_detail as string) !== "PENGUMPULAN_DOKUMEN" &&
         trx.tahap_detail !== "PROSES_BANK"
       ) {
         throw new Error(
-          `Pengajuan KPR hanya dapat dilakukan pada tahap Pengumpulan Dokumen atau Proses Bank (tahap saat ini: ${trx.tahap_detail}).`
+          `Pengajuan KPR hanya dapat dilakukan pada tahap Pemberkasan atau Proses Bank (tahap saat ini: ${trx.tahap_detail}).`
         );
       }
 
-      // Pastikan bank tidak memiliki pengajuan aktif lain pada transaksi ini
+      // 4. Validasi PemohonTransaksi & profil kelengkapan
+      const pemohon = await tx.pemohonTransaksi.findUnique({
+        where: { id: pemohonTransaksiId },
+        include: { dokumen_pemohon: true },
+      });
+
+      if (!pemohon || pemohon.transaksi_id !== transaksiId) {
+        throw new Error("Pemohon tidak ditemukan atau tidak terdaftar pada transaksi ini.");
+      }
+
+      if (pemohon.status !== "AKTIF" || !pemohon.is_primary) {
+        throw new Error("Hanya pemohon aktif periode saat ini yang dapat diajukan ke bank.");
+      }
+
+      if (!pemohon.status_pernikahan || !pemohon.status_pekerjaan) {
+        throw new Error("Status pernikahan dan status pekerjaan pemohon wajib diisi sebelum pengajuan KPR.");
+      }
+
+      // 5. Pastikan bank tidak memiliki pengajuan aktif lain yang sedang berjalan pada transaksi ini
       const activeExistingBank = await tx.pengajuanKPR.findFirst({
         where: {
           transaksi_id: transaksiId,
@@ -248,32 +268,46 @@ export async function ajukanKPR(
         );
       }
 
-      // 4. Validasi dokumen wajib pengajuan (PENGAJUAN gate)
-      const docEvaluation = getRequiredDocuments({
-        metode: trx.metode_bayar,
-        kategori: trx.unit.tipe.kategori,
-        statusPernikahan: trx.customer.status_pernikahan,
-        statusPekerjaan: trx.customer.status_pekerjaan,
+      // 6. Validasi: Satu PemohonTransaksi hanya boleh memiliki satu riwayat pengajuan untuk satu bank dalam satu transaksi
+      // Memeriksa seluruh riwayat pengajuan bank milik pemohon ini pada transaksi ini (termasuk DITOLAK & DIBATALKAN)
+      const existingSubmissionForApplicant = await tx.pengajuanKPR.findFirst({
+        where: {
+          transaksi_id: transaksiId,
+          pemohon_transaksi_id: pemohonTransaksiId,
+          bank_id: bankId,
+        },
+        include: { bank: true },
       });
 
-      if (!docEvaluation.isProfileComplete) {
+      if (existingSubmissionForApplicant) {
         throw new Error(
-          `Pengajuan KPR belum dapat dilakukan: ${docEvaluation.message}`
+          `Pemohon ${pemohon.nama} sudah pernah memiliki riwayat pengajuan ke ${existingSubmissionForApplicant.bank.nama} (Pengajuan #${existingSubmissionForApplicant.nomor_pengajuan}, Status: ${existingSubmissionForApplicant.status}). Pengajuan bank yang sama tidak boleh diulang oleh pemohon yang sama.`
         );
       }
 
-      const verifiedDocKeys = trx.dokumen
-        .filter((d) => d.status === "LENGKAP")
-        .map((d) => d.jenis);
+      // Validasi dokumen wajib pengajuan pemohon & transaksi (PENGAJUAN gate)
+      const trxDocs = await tx.dokumenTransaksi.findMany({
+        where: { transaksi_id: transaksiId },
+      });
 
-      const summary = summarizeDocuments(docEvaluation.documents, verifiedDocKeys);
-      if (summary.missingForPengajuan.length > 0) {
-        const missingLabels = summary.missingForPengajuan
-          .map((d) => d.label)
-          .join(", ");
+      const readiness = evaluateKprPengajuanReadiness({
+        kategori: trx.unit.tipe.kategori,
+        statusPernikahan: pemohon.status_pernikahan,
+        statusPekerjaan: pemohon.status_pekerjaan,
+        transaksiDokumen: trxDocs,
+        pemohonDokumen: pemohon.dokumen_pemohon,
+      });
 
+      if (!readiness.isProfileComplete) {
         throw new Error(
-          `Pengajuan KPR belum dapat dilakukan: Dokumen pemberkasan wajib [${missingLabels}] belum lengkap.`
+          `Pengajuan KPR belum dapat dilakukan: ${readiness.profileErrorMessage}`
+        );
+      }
+
+      if (!readiness.isReady) {
+        const missingLabels = readiness.missingDocs.map((d) => d.label).join(", ");
+        throw new Error(
+          `Pengajuan KPR belum dapat dilakukan: Dokumen wajib [${missingLabels}] belum lengkap.`
         );
       }
 
@@ -298,15 +332,25 @@ export async function ajukanKPR(
       const nextNomor =
         (lastPengajuan?.nomor_pengajuan ?? 0) + 1;
 
-      // 7. Buat pengajuan KPR
+      // 7. Buat pengajuan KPR dengan snapshot identitas dan active_bank_id
       const newPengajuan = await tx.pengajuanKPR.create({
         data: {
           transaksi_id: transaksiId,
+          pemohon_transaksi_id: pemohon.id,
           bank_id: bankId,
           nomor_pengajuan: nextNomor,
           status: "DIAJUKAN",
+          active_bank_id: bankId,
           tanggal_ajukan: new Date(),
           catatan: catatan?.trim() || null,
+          nama_pemohon_snapshot: pemohon.nama,
+          nik_pemohon_snapshot: pemohon.nik,
+          no_hp_pemohon_snapshot: pemohon.no_hp,
+          email_pemohon_snapshot: pemohon.email,
+          alamat_pemohon_snapshot: pemohon.alamat,
+          pekerjaan_pemohon_snapshot: pemohon.pekerjaan,
+          status_pernikahan_snapshot: pemohon.status_pernikahan,
+          status_pekerjaan_snapshot: pemohon.status_pekerjaan,
         },
         include: { bank: true },
       });
@@ -329,8 +373,11 @@ export async function ajukanKPR(
         select: { nama: true },
       });
 
-      // 9. Pindahkan transaksi ke PROSES_BANK
-      if (trx.tahap_detail === "PENGUMPULAN_DOKUMEN") {
+      // 9. Pindahkan transaksi ke PROSES_BANK jika masih di PEMBERKASAN
+      if (
+        trx.tahap_detail === "PEMBERKASAN" ||
+        (trx.tahap_detail as string) === "PENGUMPULAN_DOKUMEN"
+      ) {
         await tx.transaksi.update({
           where: { id: transaksiId },
           data: {
@@ -362,10 +409,10 @@ export async function ajukanKPR(
             actorName: actor?.nama,
             blok: trx.unit.blok,
             stageName: "Proses KPR (PROSES_BANK)",
-            prevStageName: "Pengumpulan Dokumen",
+            prevStageName: "Pemberkasan",
           },
           before: {
-            tahap_detail: "PENGUMPULAN_DOKUMEN",
+            tahap_detail: trx.tahap_detail,
           },
           after: {
             tahap_detail: "PROSES_BANK",
@@ -381,7 +428,7 @@ export async function ajukanKPR(
         leadId: trx.itj?.lead_id || null,
         transaksiId: trx.id,
         tahapDetail:
-          trx.tahap_detail === "PENGUMPULAN_DOKUMEN"
+          trx.tahap_detail === "PEMBERKASAN"
             ? "PROSES_BANK"
             : trx.tahap_detail,
         actorId: adminId,
@@ -519,9 +566,9 @@ export async function updateStatusPengajuanKPR(
         throw new Error("Data Pengajuan KPR tidak ditemukan.");
       }
 
-      // Validasi tahap transaksi tidak boleh terkunci (AKAD_KREDIT, BAST, BATAL)
+      // Validasi tahap transaksi tidak boleh terkunci (AKAD, BAST, BATAL)
       if (
-        current.transaksi.tahap_detail === "AKAD_KREDIT" ||
+        current.transaksi.tahap_detail === "AKAD" ||
         current.transaksi.tahap_detail === "BAST" ||
         current.transaksi.tahap_detail === "BATAL"
       ) {
@@ -595,10 +642,13 @@ export async function updateStatusPengajuanKPR(
         status === "DITOLAK" ||
         status === "DIBATALKAN";
 
+      const isInactive = status === "DITOLAK" || status === "DIBATALKAN";
+
       const updated = await tx.pengajuanKPR.update({
         where: { id: pengajuanId },
         data: {
           status,
+          active_bank_id: isInactive ? null : current.bank_id,
           alasan_penolakan:
             status === "DITOLAK"
               ? alasanPenolakan?.trim() || null
@@ -613,8 +663,8 @@ export async function updateStatusPengajuanKPR(
 
       // 9. Pastikan tahap transaksi berada di PROSES_BANK
       if (
-        current.transaksi.tahap_detail ===
-        "PENGUMPULAN_DOKUMEN"
+        current.transaksi.tahap_detail === "PEMBERKASAN" ||
+        (current.transaksi.tahap_detail as string) === "PENGUMPULAN_DOKUMEN"
       ) {
         await tx.transaksi.update({
           where: { id: current.transaksi.id },
@@ -629,7 +679,7 @@ export async function updateStatusPengajuanKPR(
           data: {
             transaksi_id: current.transaksi.id,
             actor_id: adminId,
-            detail_sebelum: "PENGUMPULAN_DOKUMEN",
+            detail_sebelum: current.transaksi.tahap_detail,
             detail_sesudah: "PROSES_BANK",
             catatan: `Tahap transaksi beralih ke Proses Bank seiring pembaruan status pengajuan KPR ke ${status}`,
           },
@@ -705,6 +755,9 @@ export async function updateStatusPengajuanKPR(
 
     revalidatePath(
       `/admin/transaksi/${result.transaksi_id}`
+    );
+    revalidatePath(
+      `/marketing/transaksi/${result.transaksi_id}`
     );
 
     return {

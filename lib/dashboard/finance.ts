@@ -254,7 +254,7 @@ export async function getManagerFinanceData(
         jenis: humanizeEnum(p.jenis_pembayaran),
         cara: humanizeEnum(p.cara_bayar),
         nominal: nom,
-        adminPenerima: p.penerima.nama,
+        adminPenerima: p.penerima?.nama || "Sistem",
       });
     }
   }

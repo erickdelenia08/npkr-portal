@@ -7,9 +7,10 @@ datasource db {
   provider = "mysql"
 }
 
-// ==========================================
-// 1. PENGGUNA & HAK AKSES
-// ==========================================
+// ============================================================
+// 1. USER & ACCESS
+// ============================================================
+
 model User {
   id       Int     @id @default(autoincrement())
   username String  @unique
@@ -19,40 +20,49 @@ model User {
   role     Role
   isActive Boolean @default(true) @map("is_active")
 
-  // Back-relations
-  leads               Lead[]              @relation("MarketingLeads")
-  transaksi           Transaksi[]         @relation("PicTransaksi")
-  pembayaran_diterima Pembayaran[]        @relation("AdminPenerima")
-  itj_diajukan        Itj[]               @relation("ItjCloser")
-  transaksi_logs      TransaksiTahapLog[] @relation("ActorTransaksiLog")
-  aktivitas_log       Aktivitas[]         @relation("UserAktivitas")
-  pembayaran_divoid   Pembayaran[]        @relation("AdminVoider")
-  pengajuan_kpr_logs  PengajuanKPRLog[]   @relation("ActorPengajuanKPRLog")
-  unit_tipe_logs      UnitTipeLog[]       @relation("ActorTipeLog")
-  activity_logs       ActivityLog[]       @relation("ActivityActor")
-
-  created_at DateTime @default(now())
-  updated_at DateTime @updatedAt
+  leads                Lead[]                    @relation("MarketingLeads")
+  transaksi            Transaksi[]               @relation("PicTransaksi")
+  pembayaran_diterima  Pembayaran[]              @relation("AdminPenerima")
+  itj_diajukan         Itj[]                     @relation("ItjCloser")
+  transaksi_logs       TransaksiTahapLog[]       @relation("ActorTransaksiLog")
+  aktivitas_log        Aktivitas[]               @relation("UserAktivitas")
+  pembayaran_divoid    Pembayaran[]              @relation("AdminVoider")
+  pengajuan_kpr_logs   PengajuanKPRLog[]         @relation("ActorPengajuanKPRLog")
+  unit_tipe_logs       UnitTipeLog[]             @relation("ActorTipeLog")
+  activity_logs        ActivityLog[]             @relation("ActivityActor")
+  pemohon_dibuat       PemohonTransaksi[]        @relation("PemohonCreatedBy")
+  pemohon_dikonfirmasi PemohonTransaksi[]        @relation("PemohonVerifiedBy")
+  perubahan_pembeli    RiwayatPembeliTransaksi[] @relation("ActorPerubahanPembeli")
+  perubahan_pemohon    RiwayatPemohonTransaksi[] @relation("ActorPerubahanPemohon")
+  spr_diterbitkan      Spr[]                     @relation("SprCreatedBy")
+  perubahan_unit_logs  RiwayatUnitTransaksi[]    @relation("ActorPerubahanUnit")
+  created_at           DateTime                  @default(now())
+  updated_at           DateTime                  @updatedAt
 
   @@map("user")
 }
 
 enum Role {
   MARKETING
+  DIGITAL_MARKETING
+  FIELD_SUPERVISOR
   ADMIN
   MANAGER
+  DIRECTOR
 }
 
-// ==========================================
-// 2. MASTER DATA (PRODUK & INVENTORI)
-// ==========================================
+// ============================================================
+// 2. MASTER PRODUCT & UNIT INVENTORY
+// ============================================================
+
 model MasterTipe {
-  id             Int           @id @default(autoincrement())
-  nama_tipe      String
-  kategori       KategoriUnit
-  luas_bangunan  Int?
-  luas_tanah     Int
-  harga_dasar    Decimal       @db.Decimal(15, 2)
+  id            Int          @id @default(autoincrement())
+  nama_tipe     String
+  kategori      KategoriUnit
+  luas_bangunan Int?
+  luas_tanah    Int
+  harga_dasar   Decimal      @db.Decimal(15, 2)
+
   units          MasterUnit[]
   unit_tipe_lama UnitTipeLog[] @relation("TipeLama")
   unit_tipe_baru UnitTipeLog[] @relation("TipeBaru")
@@ -70,11 +80,14 @@ model MasterUnit {
   status_unit  StatusUnit @default(AVAILABLE)
   harga_khusus Decimal?   @db.Decimal(15, 2)
 
-  tipe             MasterTipe    @relation(fields: [tipe_id], references: [id])
-  transaksi        Transaksi[]   @relation("UnitTransaksi")
-  active_transaksi Transaksi?    @relation("ActiveUnitTransaksi")
-  itj              Itj[]
-  tipe_logs        UnitTipeLog[]
+  tipe                MasterTipe             @relation(fields: [tipe_id], references: [id], onDelete: Restrict)
+  transaksi           Transaksi[]            @relation("UnitTransaksi")
+  active_transaksi    Transaksi?             @relation("ActiveUnitTransaksi")
+  itj                 Itj[]
+  tipe_logs           UnitTipeLog[]
+  spr                 Spr[]                  @relation("UnitSpr")
+  perubahan_unit_lama RiwayatUnitTransaksi[] @relation("UnitLamaPerubahan")
+  perubahan_unit_baru RiwayatUnitTransaksi[] @relation("UnitBaruPerubahan")
 
   @@index([status_unit])
   @@map("masterunit")
@@ -89,13 +102,13 @@ model UnitTipeLog {
   harga_khusus_lama    Decimal? @db.Decimal(15, 2)
   harga_khusus_direset Boolean  @default(false)
   alasan               String   @db.Text
-  actor_id             Int      @map("actor_id")
+  actor_id             Int
   created_at           DateTime @default(now())
 
   unit      MasterUnit? @relation(fields: [unit_id], references: [id], onDelete: SetNull)
-  tipe_lama MasterTipe  @relation("TipeLama", fields: [tipe_lama_id], references: [id])
-  tipe_baru MasterTipe  @relation("TipeBaru", fields: [tipe_baru_id], references: [id])
-  actor     User        @relation("ActorTipeLog", fields: [actor_id], references: [id])
+  tipe_lama MasterTipe  @relation("TipeLama", fields: [tipe_lama_id], references: [id], onDelete: Restrict)
+  tipe_baru MasterTipe  @relation("TipeBaru", fields: [tipe_baru_id], references: [id], onDelete: Restrict)
+  actor     User        @relation("ActorTipeLog", fields: [actor_id], references: [id], onDelete: Restrict)
 
   @@index([unit_id, created_at])
   @@index([blok])
@@ -115,9 +128,10 @@ enum StatusUnit {
   SOLD
 }
 
-// ==========================================
-// 3. LEAD & AKTIVITAS
-// ==========================================
+// ============================================================
+// 3. LEAD & FOLLOW-UP ACTIVITIES
+// ============================================================
+
 enum SumberLead {
   WALK_IN
   FACEBOOK_ADS
@@ -137,32 +151,30 @@ model Lead {
   sumber       SumberLead @default(LAINNYA)
   minat_tipe   String?
 
-  // Milestone Dates (tahap lead DITURUNKAN dari kolom-kolom ini, bukan status manual)
   survei_jadwal_at  DateTime?
   survei_selesai_at DateTime?
   lost_at           DateTime?
   lost_reason       String?   @db.Text
 
-  // CHANGED: kolom turunan untuk dashboard marketing.
-  // Wajib diperbarui di transaksi DB yang sama saat Aktivitas dibuat.
-  last_activity_at  DateTime? // created_at aktivitas terbaru
-  next_follow_up_at DateTime? // tgl_follow_up milik aktivitas terbaru (null = tidak ada jadwal)
+  // Denormalized values for dashboard; update atomically with Aktivitas.
+  last_activity_at  DateTime?
+  next_follow_up_at DateTime?
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  marketing     User?         @relation("MarketingLeads", fields: [marketing_id], references: [id])
-  customer      Customer?     @relation("CustomerLeads", fields: [customer_id], references: [id])
+  marketing     User?         @relation("MarketingLeads", fields: [marketing_id], references: [id], onDelete: SetNull)
+  customer      Customer?     @relation("CustomerLeads", fields: [customer_id], references: [id], onDelete: SetNull)
   aktivitas     Aktivitas[]
   itj           Itj[]
   activity_logs ActivityLog[]
 
   @@index([no_hp])
   @@index([marketing_id, created_at])
-  @@index([marketing_id, next_follow_up_at]) // CHANGED
+  @@index([marketing_id, next_follow_up_at])
   @@index([sumber])
-  @@index([survei_jadwal_at]) // CHANGED
-  @@index([survei_selesai_at]) // CHANGED
+  @@index([survei_jadwal_at])
+  @@index([survei_selesai_at])
   @@map("lead")
 }
 
@@ -174,11 +186,10 @@ model Aktivitas {
   hasil         HasilAktivitas
   catatan       String?        @db.Text
   tgl_follow_up DateTime?
-
-  created_at DateTime @default(now())
+  created_at    DateTime       @default(now())
 
   lead Lead @relation(fields: [lead_id], references: [id], onDelete: Restrict)
-  user User @relation("UserAktivitas", fields: [user_id], references: [id])
+  user User @relation("UserAktivitas", fields: [user_id], references: [id], onDelete: Restrict)
 
   @@index([lead_id, tgl_follow_up])
   @@index([user_id])
@@ -200,14 +211,15 @@ enum HasilAktivitas {
   TIDAK_JADI
 }
 
-// ==========================================
-// 4. ITJ WORKFLOW (Closing Langsung)
-// ==========================================
+// ============================================================
+// 4. ITJ / INITIAL CLOSING
+// ============================================================
+
 model Itj {
   id           Int         @id @default(autoincrement())
   lead_id      Int
   unit_id      Int
-  closer_id    Int?        @map("closer_id") // Pemilik closing (snapshot marketing saat ITJ dibuat)
+  closer_id    Int?
   nik          String
   nama_ktp     String
   nominal      Decimal     @default(0) @db.Decimal(15, 2)
@@ -216,8 +228,8 @@ model Itj {
   diajukan_at  DateTime    @default(now())
 
   lead      Lead       @relation(fields: [lead_id], references: [id], onDelete: Restrict)
-  unit      MasterUnit @relation(fields: [unit_id], references: [id])
-  closer    User?      @relation("ItjCloser", fields: [closer_id], references: [id])
+  unit      MasterUnit @relation(fields: [unit_id], references: [id], onDelete: Restrict)
+  closer    User?      @relation("ItjCloser", fields: [closer_id], references: [id], onDelete: SetNull)
   transaksi Transaksi?
 
   created_at DateTime @default(now())
@@ -228,25 +240,27 @@ model Itj {
   @@map("itj")
 }
 
-// ==========================================
-// 5. CUSTOMER & TRANSAKSI
-// ==========================================
+// ============================================================
+// 5. CUSTOMER / BUYER & TRANSACTION
+// ============================================================
+
 model Customer {
-  id                Int               @id @default(autoincrement())
-  nama_ktp          String
-  nik               String            @unique
-  tempat_lahir      String
-  tgl_lahir         DateTime          @db.Date // CHANGED: tanggal murni
-  alamat_ktp        String            @db.Text
-  no_hp             String?
-  status_pernikahan StatusPernikahan?
-  status_pekerjaan  StatusPekerjaan?
+  id           Int      @id @default(autoincrement())
+  nama_ktp     String
+  nik          String
+  tempat_lahir String
+  tgl_lahir    DateTime @db.Date
+  alamat_ktp   String   @db.Text
+  no_hp        String?
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  transaksi Transaksi[]
-  leads     Lead[]      @relation("CustomerLeads")
+  transaksi            Transaksi[]               @relation("TransaksiPembeliAktif")
+  leads                Lead[]                    @relation("CustomerLeads")
+  pemohon              PemohonTransaksi[]
+  riwayat_pembeli_lama RiwayatPembeliTransaksi[] @relation("PembeliLama")
+  riwayat_pembeli_baru RiwayatPembeliTransaksi[] @relation("PembeliBaru")
 
   @@map("customer")
 }
@@ -268,32 +282,26 @@ enum MetodeBayar {
   CASH_TEMPO
 }
 
-// STATUS MIKRO (Sesuai Metode Bayar)
-// Pemetaan detail -> makro diturunkan lewat lib/transaksi/stage-map.ts
 enum TahapDetail {
-  PENGUMPULAN_DOKUMEN
+  PEMBERKASAN
   PROSES_BANK
-  // KPR
-  AKAD_KREDIT
-  // Cash Keras
-  PEMBERKASAN_LEGALITAS
-  MENUNGGU_PELUNASAN
-  // Cash Tempo
-  PEMBERKASAN_PPJB
-  PEMBAYARAN_DP
-  CICILAN_BERJALAN
+  PEMBAYARAN_BERTAHAP
   PELUNASAN
-  // Bersama
-  AJB
+  AKAD
   BAST
   BATAL
+}
+
+enum JenisAkad {
+  AJB
+  PPJB
 }
 
 model Transaksi {
   id          Int @id @default(autoincrement())
   customer_id Int
   unit_id     Int
-  pic_id      Int @map("pic_id") // PIC operasional saat ini
+  pic_id      Int
   itj_id      Int @unique
 
   metode_bayar MetodeBayar
@@ -301,28 +309,26 @@ model Transaksi {
   target_itj   Decimal     @db.Decimal(15, 2)
   target_dp    Decimal     @db.Decimal(15, 2)
   tenor_bulan  Int?
+  jenis_akad   JenisAkad?
 
   tahap_detail TahapDetail
   tahap_since  DateTime    @default(now())
 
   nama_notaris String?
 
-  // RENCANA MILESTONES (Boleh di masa depan, boleh diedit)
+  // Planned dates and actual milestone dates are deliberately separate.
   rencana_akad_at DateTime? @db.Date
   rencana_bast_at DateTime? @db.Date
+  tgl_akad        DateTime? @db.Date
+  lunas_at        DateTime? @db.Date
+  tgl_bast        DateTime? @db.Date
 
-  // OPERATIONAL MILESTONES AKTUAL (<= hari ini, tanggal kejadian nyata)
-  tgl_akad DateTime? @db.Date
-  lunas_at DateTime? @db.Date
-  tgl_bast DateTime? @db.Date
-
-  // REPORTING MILESTONES (SSOT)
-  closing_at    DateTime  @db.Date // Wajib, tanggal ITJ saat transaksi dibuat, tidak pernah diubah
+  // Reporting source of truth.
+  closing_at    DateTime  @db.Date
   cancelled_at  DateTime?
   alasan_batal  String?   @db.Text
   catatan_admin String?   @db.Text
 
-  // CONCURRENCY & INTEGRITY
   version                   Int  @default(0)
   active_unit_id            Int? @unique
   pengajuan_kpr_terpilih_id Int? @unique
@@ -330,19 +336,26 @@ model Transaksi {
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  customer               Customer            @relation(fields: [customer_id], references: [id])
-  unit                   MasterUnit          @relation("UnitTransaksi", fields: [unit_id], references: [id])
-  active_unit            MasterUnit?         @relation("ActiveUnitTransaksi", fields: [active_unit_id], references: [id])
-  pic                    User                @relation("PicTransaksi", fields: [pic_id], references: [id])
-  itj                    Itj                 @relation(fields: [itj_id], references: [id])
+  customer               Customer                  @relation("TransaksiPembeliAktif", fields: [customer_id], references: [id], onDelete: Restrict)
+  unit                   MasterUnit                @relation("UnitTransaksi", fields: [unit_id], references: [id], onDelete: Restrict)
+  active_unit            MasterUnit?               @relation("ActiveUnitTransaksi", fields: [active_unit_id], references: [id], onDelete: Restrict)
+  pic                    User                      @relation("PicTransaksi", fields: [pic_id], references: [id], onDelete: Restrict)
+  itj                    Itj                       @relation(fields: [itj_id], references: [id], onDelete: Restrict)
   pembayaran             Pembayaran[]
   logs                   TransaksiTahapLog[]
   dokumen                DokumenTransaksi[]
   checklist_bast         ChecklistBAST[]
-  pengajuan_kpr          PengajuanKPR[]      @relation("TransaksiPengajuanKPR")
-  pengajuan_kpr_terpilih PengajuanKPR?       @relation("PengajuanKPRTerpilih", fields: [pengajuan_kpr_terpilih_id], references: [id])
+  pengajuan_kpr          PengajuanKPR[]            @relation("TransaksiPengajuanKPR")
+  pengajuan_kpr_terpilih PengajuanKPR?             @relation("PengajuanKPRTerpilih", fields: [pengajuan_kpr_terpilih_id, id], references: [id, transaksi_id], onDelete: Restrict)
   activity_logs          ActivityLog[]
+  pemohon_transaksi      PemohonTransaksi[]
+  dokumen_pengajuan_bank DokumenPengajuanBank[]
+  riwayat_pembeli        RiwayatPembeliTransaksi[]
+  riwayat_pemohon        RiwayatPemohonTransaksi[]
+  riwayat_unit           RiwayatUnitTransaksi[]
+  spr                    Spr[]
 
+  @@unique([pengajuan_kpr_terpilih_id, id])
   @@index([tahap_detail, updated_at])
   @@index([tahap_detail, rencana_akad_at])
   @@index([tahap_detail, rencana_bast_at])
@@ -351,9 +364,86 @@ model Transaksi {
   @@map("transaksi")
 }
 
-// ==========================================
-// 6. PENGAJUAN KPR & BANK
-// ==========================================
+// Every buyer change is an explicit historical event.
+// Transaksi.customer_id always points to the current buyer.
+model RiwayatPembeliTransaksi {
+  id              Int      @id @default(autoincrement())
+  transaksi_id    Int
+  pembeli_lama_id Int
+  pembeli_baru_id Int
+  alasan          String   @db.Text
+  actor_id        Int
+  created_at      DateTime @default(now())
+
+  transaksi    Transaksi @relation(fields: [transaksi_id], references: [id], onDelete: Restrict)
+  pembeli_lama Customer  @relation("PembeliLama", fields: [pembeli_lama_id], references: [id], onDelete: Restrict)
+  pembeli_baru Customer  @relation("PembeliBaru", fields: [pembeli_baru_id], references: [id], onDelete: Restrict)
+  actor        User      @relation("ActorPerubahanPembeli", fields: [actor_id], references: [id], onDelete: Restrict)
+
+  @@index([transaksi_id, created_at])
+  @@index([pembeli_lama_id])
+  @@index([pembeli_baru_id])
+  @@map("riwayatpembelitransaksi")
+}
+
+// ============================================================
+// 6. KPR APPLICANTS (SEPARATE FROM THE BUYER)
+// ============================================================
+
+enum StatusPemohonTransaksi {
+  AKTIF
+  DIGANTI
+  TIDAK_DIPAKAI
+}
+
+model PemohonTransaksi {
+  id             Int                    @id @default(autoincrement())
+  transaksi_id   Int
+  customer_id    Int?
+  nama           String                 @db.VarChar(100)
+  nik            String                 @db.VarChar(16)
+  no_hp          String?                @db.VarChar(20)
+  email          String?                @db.VarChar(100)
+  alamat         String?                @db.Text
+  pekerjaan      String?                @db.VarChar(100)
+  urutan         Int                    @default(1)
+  is_primary     Boolean                @default(false)
+  status         StatusPemohonTransaksi @default(AKTIF)
+  verified_at    DateTime?
+  verified_by_id Int?
+  created_by_id  Int
+  created_at     DateTime               @default(now())
+  updated_at     DateTime               @updatedAt
+
+  // Database-enforced Single Active Primary Applicant Guard per Transaksi:
+  // Bernilai transaksi_id jika is_primary == true && status == AKTIF; bernilai NULL jika DIGANTI / TIDAK_DIPAKAI.
+  primary_active_transaksi_id Int? @unique
+
+  transaksi         Transaksi         @relation(fields: [transaksi_id], references: [id], onDelete: Restrict)
+  customer          Customer?         @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  created_by        User              @relation("PemohonCreatedBy", fields: [created_by_id], references: [id], onDelete: Restrict)
+  verified_by       User?             @relation("PemohonVerifiedBy", fields: [verified_by_id], references: [id], onDelete: Restrict)
+  status_pernikahan StatusPernikahan?
+  status_pekerjaan  StatusPekerjaan?
+
+  dokumen_pemohon      DokumenPemohon[]
+  pengajuan_kpr        PengajuanKPR[]
+  riwayat_sebagai_lama RiwayatPemohonTransaksi[] @relation("PemohonLama")
+  riwayat_sebagai_baru RiwayatPemohonTransaksi[] @relation("PemohonBaru")
+  spr                  Spr[]
+
+  @@unique([id, transaksi_id])
+  @@unique([transaksi_id, urutan])
+  @@unique([transaksi_id, nik])
+  @@index([transaksi_id, status, is_primary])
+  @@index([customer_id])
+  @@map("pemohontransaksi")
+}
+
+// ============================================================
+// 7. BANK APPLICATIONS (PARALLEL APPLICATIONS SUPPORTED)
+// ============================================================
+
 model Bank {
   id         Int      @id @default(autoincrement())
   nama       String   @unique
@@ -363,7 +453,8 @@ model Bank {
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
-  pengajuan_kpr PengajuanKPR[]
+  pengajuan_kpr   PengajuanKPR[]
+  riwayat_pemohon RiwayatPemohonTransaksi[]
 
   @@map("bank")
 }
@@ -374,32 +465,56 @@ enum StatusPengajuanKPR {
   OTS
   VERIFIKASI
   SP3K
-  // DISETUJUI
   DITOLAK
   DIBATALKAN
 }
 
 model PengajuanKPR {
-  id                Int                @id @default(autoincrement())
-  transaksi_id      Int
-  bank_id           Int
-  nomor_pengajuan   Int
-  status            StatusPengajuanKPR @default(DIAJUKAN)
-  tanggal_ajukan    DateTime           @default(now())
+  id                   Int                @id @default(autoincrement())
+  transaksi_id         Int
+  pemohon_transaksi_id Int
+  bank_id              Int
+  nomor_pengajuan      Int
+  status               StatusPengajuanKPR @default(DIAJUKAN)
+
+  // Set to bank_id while application is active; NULL after DITOLAK/DIBATALKAN.
+  // This supports one active application per bank per transaction, while retaining history.
+  active_bank_id Int?
+
+  tanggal_ajukan    DateTime  @default(now())
   tanggal_keputusan DateTime?
-  alasan_penolakan  String?            @db.Text
-  catatan           String?            @db.Text
-  created_at        DateTime           @default(now())
-  updated_at        DateTime           @updatedAt
+  alasan_penolakan  String?   @db.Text
+  catatan           String?   @db.Text
 
-  transaksi          Transaksi         @relation("TransaksiPengajuanKPR", fields: [transaksi_id], references: [id], onDelete: Restrict)
-  transaksi_terpilih Transaksi?        @relation("PengajuanKPRTerpilih")
-  bank               Bank              @relation(fields: [bank_id], references: [id], onDelete: Restrict)
-  logs               PengajuanKPRLog[]
+  // Immutable identity snapshot captured when this bank application is submitted.
+  nama_pemohon_snapshot      String?                        @db.VarChar(100)
+  nik_pemohon_snapshot       String?                        @db.VarChar(16)
+  no_hp_pemohon_snapshot     String?                        @db.VarChar(20)
+  email_pemohon_snapshot     String?                        @db.VarChar(100)
+  alamat_pemohon_snapshot    String?                        @db.Text
+  pekerjaan_pemohon_snapshot String?                        @db.VarChar(100)
+  status_pernikahan_snapshot StatusPernikahan?
+  status_pekerjaan_snapshot  StatusPekerjaan?
+  dokumen_tambahan           DokumenTambahanPengajuanBank[]
 
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  transaksi            Transaksi                 @relation("TransaksiPengajuanKPR", fields: [transaksi_id], references: [id], onDelete: Restrict)
+  pemohon_transaksi    PemohonTransaksi          @relation(fields: [pemohon_transaksi_id, transaksi_id], references: [id, transaksi_id], onDelete: Restrict)
+  bank                 Bank                      @relation(fields: [bank_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  transaksi_terpilih   Transaksi?                @relation("PengajuanKPRTerpilih")
+  logs                 PengajuanKPRLog[]
+  dokumen              DokumenPengajuanBank[]
+  riwayat_sebagai_lama RiwayatPemohonTransaksi[] @relation("PengajuanLama")
+  riwayat_sebagai_baru RiwayatPemohonTransaksi[] @relation("PengajuanBaru")
+
+  @@unique([id, transaksi_id])
   @@unique([transaksi_id, nomor_pengajuan])
+  @@unique([transaksi_id, active_bank_id])
   @@index([transaksi_id, status])
   @@index([bank_id, status])
+  @@index([pemohon_transaksi_id])
   @@map("pengajuankpr")
 }
 
@@ -408,7 +523,7 @@ model PengajuanKPRLog {
   pengajuan_id   Int
   status_sebelum StatusPengajuanKPR?
   status_sesudah StatusPengajuanKPR
-  actor_id       Int                 @map("actor_id")
+  actor_id       Int
   catatan        String?             @db.Text
   created_at     DateTime            @default(now())
 
@@ -420,27 +535,66 @@ model PengajuanKPRLog {
   @@map("pengajuankprlog")
 }
 
-// ==========================================
-// 7. MANAJEMEN DOKUMEN & AUDIT LOG
-// ==========================================
+model RiwayatPemohonTransaksi {
+  id                Int      @id @default(autoincrement())
+  transaksi_id      Int
+  pemohon_lama_id   Int
+  pemohon_baru_id   Int
+  bank_id           Int?
+  pengajuan_lama_id Int?
+  pengajuan_baru_id Int?
+  alasan            String   @db.Text
+  actor_id          Int
+  created_at        DateTime @default(now())
+
+  transaksi Transaksi @relation(fields: [transaksi_id], references: [id], onDelete: Restrict)
+
+  pemohon_lama PemohonTransaksi @relation("PemohonLama", fields: [pemohon_lama_id, transaksi_id], references: [id, transaksi_id], onDelete: Restrict)
+
+  pemohon_baru PemohonTransaksi @relation("PemohonBaru", fields: [pemohon_baru_id, transaksi_id], references: [id, transaksi_id], onDelete: Restrict)
+
+  bank           Bank?         @relation(fields: [bank_id], references: [id], onDelete: SetNull)
+  pengajuan_lama PengajuanKPR? @relation("PengajuanLama", fields: [pengajuan_lama_id], references: [id], onDelete: SetNull)
+  pengajuan_baru PengajuanKPR? @relation("PengajuanBaru", fields: [pengajuan_baru_id], references: [id], onDelete: SetNull)
+
+  actor User @relation("ActorPerubahanPemohon", fields: [actor_id], references: [id], onDelete: Restrict)
+
+  @@index([transaksi_id, created_at])
+  @@index([pemohon_lama_id])
+  @@index([pemohon_baru_id])
+  @@index([bank_id])
+  @@index([pengajuan_lama_id])
+  @@index([pengajuan_baru_id])
+  @@map("riwayatpemohontransaksi")
+}
+
+// ============================================================
+// 8. TRANSACTION STAGE HISTORY
+// ============================================================
+
 model TransaksiTahapLog {
   id             Int          @id @default(autoincrement())
   transaksi_id   Int
   detail_sebelum TahapDetail?
   detail_sesudah TahapDetail
-  actor_id       Int          @map("actor_id")
+  actor_id       Int
   catatan        String?      @db.Text
   created_at     DateTime     @default(now())
 
   transaksi Transaksi @relation(fields: [transaksi_id], references: [id], onDelete: Restrict)
-  actor     User      @relation("ActorTransaksiLog", fields: [actor_id], references: [id])
+  actor     User      @relation("ActorTransaksiLog", fields: [actor_id], references: [id], onDelete: Restrict)
 
   @@index([transaksi_id, created_at])
   @@map("transaksitahaplog")
 }
 
+// ============================================================
+// 9. DOCUMENT CHECKLISTS (NO DOCUMENT VERIFICATION WORKFLOW)
+// ============================================================
+
 enum JenisDokumen {
-  KTP_SUAMI_ISTRI // DEPRECATED: digantikan KTP_PEMOHON & KTP_PASANGAN
+  // Personal / applicant documents
+  KTP_SUAMI_ISTRI
   KTP_PEMOHON
   KTP_PASANGAN
   KARTU_KELUARGA
@@ -455,16 +609,20 @@ enum JenisDokumen {
   SKU_WIRAUSAHA
   LAPORAN_KEUANGAN
   LEGALITAS_LAINNYA
-  FORM_APLIKASI_KPR
-  FORM_FPPA
   PAS_FOTO
   FOTO_TEMPAT_USAHA
   DENAH_LOKASI_USAHA
   FOTO_LOKASI_KERJA
   DENAH_LOKASI_KERJA
-  BUKU_TABUNGAN_BTN
   REKENING_KORAN_USAHA_6BLN
   SPT_TAHUNAN
+
+  // Bank-application documents
+  FORM_APLIKASI_KPR
+  FORM_FPPA
+  BUKU_TABUNGAN
+
+  // Property / developer transaction documents
   SURAT_PENAWARAN_RUMAH
   SURAT_LUNAS_UANG_MUKA
   BROSUR_SITEPLAN
@@ -472,19 +630,77 @@ enum JenisDokumen {
 }
 
 enum StatusDokumen {
-  BELUM_LENGKAP
-  LENGKAP
+  BELUM
+  SUDAH
 }
 
+// Tier 1: checklist per applicant.
+model DokumenPemohon {
+  id                   Int           @id @default(autoincrement())
+  pemohon_transaksi_id Int
+  jenis                JenisDokumen
+  status               StatusDokumen @default(BELUM)
+  diterima_at          DateTime?     @db.Date
+  catatan              String?       @db.Text
+  created_at           DateTime      @default(now())
+  updated_at           DateTime      @updatedAt
+
+  pemohon PemohonTransaksi @relation(fields: [pemohon_transaksi_id], references: [id], onDelete: Restrict)
+
+  @@unique([pemohon_transaksi_id, jenis])
+  @@index([pemohon_transaksi_id, status])
+  @@map("dokumenpemohon")
+}
+
+model DokumenTambahanPengajuanBank {
+  id               Int           @id @default(autoincrement())
+  pengajuan_kpr_id Int
+  nama_dokumen     String        @db.VarChar(150)
+  status           StatusDokumen @default(BELUM)
+  diterima_at      DateTime?     @db.Date
+  catatan          String?       @db.Text
+  created_at       DateTime      @default(now())
+  updated_at       DateTime      @updatedAt
+
+  pengajuan_kpr PengajuanKPR @relation(fields: [pengajuan_kpr_id], references: [id], onDelete: Restrict)
+
+  @@unique([pengajuan_kpr_id, nama_dokumen])
+  @@index([pengajuan_kpr_id, status])
+  @@map("dokumen_tambahan_pengajuan_bank")
+}
+
+// Tier 2: checklist per bank application.
+// Application ownership is mandatory; no legacy staging rows are needed after reset.
+model DokumenPengajuanBank {
+  id               Int           @id @default(autoincrement())
+  transaksi_id     Int
+  pengajuan_kpr_id Int
+  jenis            JenisDokumen
+  status           StatusDokumen @default(BELUM)
+  diterima_at      DateTime?     @db.Date
+  catatan          String?       @db.Text
+  created_at       DateTime      @default(now())
+  updated_at       DateTime      @updatedAt
+
+  transaksi     Transaksi    @relation(fields: [transaksi_id], references: [id], onDelete: Restrict)
+  pengajuan_kpr PengajuanKPR @relation(fields: [pengajuan_kpr_id, transaksi_id], references: [id, transaksi_id], onDelete: Restrict)
+
+  @@unique([pengajuan_kpr_id, jenis])
+  @@index([transaksi_id, pengajuan_kpr_id])
+  @@index([pengajuan_kpr_id, status])
+  @@map("dokumenpengajuanbank")
+}
+
+// Tier 3: property / developer documents per transaction.
 model DokumenTransaksi {
   id           Int           @id @default(autoincrement())
   transaksi_id Int
   jenis        JenisDokumen
-  status       StatusDokumen @default(BELUM_LENGKAP)
+  status       StatusDokumen @default(BELUM)
   diterima_at  DateTime?     @db.Date
-
-  created_at DateTime @default(now())
-  updated_at DateTime @updatedAt
+  catatan      String?       @db.Text
+  created_at   DateTime      @default(now())
+  updated_at   DateTime      @updatedAt
 
   transaksi Transaksi @relation(fields: [transaksi_id], references: [id], onDelete: Restrict)
 
@@ -493,18 +709,21 @@ model DokumenTransaksi {
   @@map("dokumentransaksi")
 }
 
-// ==========================================
-// 8. CHECKLIST BAST (SERAH TERIMA UNIT)
-// ==========================================
+// ============================================================
+// 10. BAST CHECKLIST
+// ============================================================
+
 enum ItemBAST {
-  PONDASI_STRUKTUR
-  DINDING_PLESTER_CAT
-  ATAP_PLAFON
-  LANTAI_KERAMIK
-  KUSEN_PINTU_JENDELA
-  KELISTRIKAN
-  SANITASI_AIR_POMPA
-  FASAD_KEBERSIHAN
+  PINTU
+  JENDELA
+  DINDING
+  LANTAI
+  DAPUR
+  KAMAR_MANDI_WC
+  PLAFON
+  ATAP
+  LISTRIK
+  AIR
 }
 
 enum StatusBAST {
@@ -517,20 +736,20 @@ model ChecklistBAST {
   transaksi_id Int
   item         ItemBAST
   status       StatusBAST @default(BELUM_LENGKAP)
+  created_at   DateTime   @default(now())
+  updated_at   DateTime   @updatedAt
 
-  created_at DateTime @default(now())
-  updated_at DateTime @updatedAt
-
-  transaksi Transaksi @relation(fields: [transaksi_id], references: [id], onDelete: Cascade)
+  transaksi Transaksi @relation(fields: [transaksi_id], references: [id], onDelete: Restrict)
 
   @@unique([transaksi_id, item])
   @@index([transaksi_id])
   @@map("checklistbast")
 }
 
-// ==========================================
-// 9. KEUANGAN & AUDIT VOID
-// ==========================================
+// ============================================================
+// 11. PAYMENTS & VOID AUDIT
+// ============================================================
+
 enum JenisBayar {
   ITJ
   DP
@@ -546,12 +765,12 @@ enum CaraBayar {
 model Pembayaran {
   id               Int        @id @default(autoincrement())
   transaksi_id     Int
-  admin_id         Int
+  admin_id         Int?
   no_kwitansi      String     @unique
   jenis_pembayaran JenisBayar
   cara_bayar       CaraBayar  @default(TRANSFER)
   nominal          Decimal    @db.Decimal(15, 2)
-  tgl_bayar        DateTime   @db.Date // CHANGED: tanggal murni; laporan kas memakai kolom ini, bukan created_at
+  tgl_bayar        DateTime   @db.Date
   catatan          String?    @db.Text
 
   is_void     Boolean   @default(false)
@@ -563,17 +782,18 @@ model Pembayaran {
   updated_at DateTime @updatedAt
 
   transaksi Transaksi @relation(fields: [transaksi_id], references: [id], onDelete: Restrict)
-  penerima  User      @relation("AdminPenerima", fields: [admin_id], references: [id])
-  voider    User?     @relation("AdminVoider", fields: [void_by], references: [id])
+  penerima  User?     @relation("AdminPenerima", fields: [admin_id], references: [id], onDelete: Restrict)
+  voider    User?     @relation("AdminVoider", fields: [void_by], references: [id], onDelete: Restrict)
 
   @@index([transaksi_id, tgl_bayar])
-  @@index([is_void, tgl_bayar]) // CHANGED: laporan kas (selalu is_void = false)
+  @@index([is_void, tgl_bayar])
   @@map("pembayaran")
 }
 
-// ==========================================
-// 10. UNIFIED AUDIT LOG (ACTIVITY LOG)
-// ==========================================
+// ============================================================
+// 12. UNIFIED AUDIT LOG
+// ============================================================
+
 enum ActivityEntity {
   LEAD
   TRANSAKSI
@@ -581,19 +801,22 @@ enum ActivityEntity {
   BAST_ITEM
   PEMBAYARAN
   PENGAJUAN_KPR
+  PEMOHON
+  PEMBELI
   UNIT
+  SPR
 }
 
 model ActivityLog {
   id           Int            @id @default(autoincrement())
   entity_type  ActivityEntity
   entity_id    Int
-  action       String         @db.VarChar(48) // nilai dibatasi union TypeScript ACTIVITY_ACTIONS (lib/activity/actions.ts) + zod
+  action       String         @db.VarChar(48)
   lead_id      Int?
   transaksi_id Int?
-  tahap_detail TahapDetail? // tahap transaksi SAAT kejadian
-  actor_id     Int? // null = sistem
-  summary      String         @db.Text // kalimat Indonesia siap tampil, dibuat saat penulisan
+  tahap_detail TahapDetail?
+  actor_id     Int?
+  summary      String         @db.Text
   before       Json?
   after        Json?
   is_backfill  Boolean        @default(false)
@@ -610,4 +833,113 @@ model ActivityLog {
   @@index([entity_type, created_at])
   @@index([created_at])
   @@map("activitylog")
+}
+
+// ============================================================
+// 13. SURAT PEMESANAN RUMAH (SPR) & GLOBAL SEQUENCE
+// ============================================================
+
+enum StatusSpr {
+  AKTIF
+  DIGANTIKAN
+  DIBATALKAN
+}
+
+model Spr {
+  id             Int       @id @default(autoincrement())
+  nomor_spr      String    @unique @db.VarChar(60)
+  transaksi_id   Int
+  pemohon_id     Int
+  status         StatusSpr @default(AKTIF)
+  tanggal_terbit DateTime  @default(now())
+
+  // Database-enforced Single Active SPR Guard per Transaksi:
+  // Bernilai transaksi_id jika status == AKTIF; bernilai NULL jika DIGANTIKAN / DIBATALKAN.
+  active_transaksi_id Int? @unique
+
+  // Snapshots Identitas Pemohon KPR (Sumber Utama SPR)
+  nama_pemohon         String    @db.VarChar(100)
+  nik_pemohon          String    @db.VarChar(16)
+  no_hp_pemohon        String?   @db.VarChar(20)
+  alamat_pemohon       String?   @db.Text
+  tempat_lahir_pemohon String?   @db.VarChar(100)
+  tgl_lahir_pemohon    DateTime? @db.Date
+  pekerjaan_pemohon    String?   @db.VarChar(100)
+
+  // Snapshots Konsumen / Pembeli
+  nama_pembeli String @db.VarChar(100)
+  nik_pembeli  String @db.VarChar(16)
+
+  // Snapshots Unit Fisik & Tipe
+  unit_id       Int
+  blok          String       @db.VarChar(20)
+  nomor_unit    String?      @db.VarChar(20)
+  nama_tipe     String       @db.VarChar(50)
+  kategori_tipe KategoriUnit
+  luas_bangunan Int?
+  luas_tanah    Int?
+
+  // Snapshots Finansial
+  harga_deal  Decimal  @db.Decimal(15, 2)
+  target_dp   Decimal  @db.Decimal(15, 2)
+  target_itj  Decimal? @db.Decimal(15, 2)
+  plafond_kpr Decimal? @db.Decimal(15, 2)
+  tenor_bulan Int?
+
+  // Relasi & Audit
+  created_by_id Int
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  transaksi  Transaksi        @relation(fields: [transaksi_id], references: [id], onDelete: Restrict)
+  pemohon    PemohonTransaksi @relation(fields: [pemohon_id, transaksi_id], references: [id, transaksi_id], onDelete: Restrict)
+  unit       MasterUnit       @relation("UnitSpr", fields: [unit_id], references: [id], onDelete: Restrict)
+  created_by User             @relation("SprCreatedBy", fields: [created_by_id], references: [id], onDelete: Restrict)
+
+  @@index([transaksi_id, status])
+  @@index([pemohon_id])
+  @@index([nomor_spr])
+  @@index([tanggal_terbit])
+  @@map("spr")
+}
+
+model SprSequence {
+  id         Int      @id @default(autoincrement())
+  name       String   @unique @default("GLOBAL") @db.VarChar(30)
+  last_seq   Int      @default(0)
+  updated_at DateTime @updatedAt
+
+  @@map("sprsequence")
+}
+
+// ============================================================
+// 14. RIWAYAT PERUBAHAN & SWAP UNIT TRANSAKSI
+// ============================================================
+
+enum JenisPerubahanUnit {
+  GANTI_UNIT
+  SWAP_UNIT
+}
+
+model RiwayatUnitTransaksi {
+  id           Int                @id @default(autoincrement())
+  transaksi_id Int
+  unit_lama_id Int
+  unit_baru_id Int
+  jenis        JenisPerubahanUnit @default(GANTI_UNIT)
+  swap_ref     String?            @db.VarChar(64)
+  alasan       String             @db.Text
+  actor_id     Int
+  created_at   DateTime           @default(now())
+
+  transaksi Transaksi  @relation(fields: [transaksi_id], references: [id], onDelete: Restrict)
+  unit_lama MasterUnit @relation("UnitLamaPerubahan", fields: [unit_lama_id], references: [id], onDelete: Restrict)
+  unit_baru MasterUnit @relation("UnitBaruPerubahan", fields: [unit_baru_id], references: [id], onDelete: Restrict)
+  actor     User       @relation("ActorPerubahanUnit", fields: [actor_id], references: [id], onDelete: Restrict)
+
+  @@index([transaksi_id, created_at])
+  @@index([swap_ref])
+  @@index([unit_lama_id])
+  @@index([unit_baru_id])
+  @@map("riwayatunittransaksi")
 }

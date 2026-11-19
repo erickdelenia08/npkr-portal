@@ -10,9 +10,9 @@ interface ManagerTransaksiDetailPageProps {
 }
 
 export const metadata: Metadata = {
-  title: "Detail Transaksi (Read-Only) | Manager Portal",
+  title: "Transaction Journey & Monitoring | Manager Portal",
   description:
-    "Monitoring detail transaksi konsumen, kelengkapan berkas, pembayaran, dan oper PIC.",
+    "Monitoring riwayat kronologis lengkap transaksi konsumen dari awal Lead, proses perbankan, hingga serah terima unit.",
 };
 
 export default async function ManagerTransaksiDetailPage({

@@ -395,7 +395,7 @@ export async function getKasReport(year: number, month: number): Promise<ReportR
       jenis: humanizeEnum(p.jenis_pembayaran),
       cara: humanizeEnum(p.cara_bayar),
       nominal,
-      admin_penerima: p.penerima.nama,
+      admin_penerima: p.penerima?.nama || "Sistem",
     });
   }
 
